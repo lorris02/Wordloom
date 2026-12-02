@@ -1,21 +1,21 @@
 # Wordloom
 
-**A vocabulary learning app built with JavaScript, Node.js, and MySQL.**
+Learning new words is easy. Remembering them and actually using them right is the hard part.
 
-🌐 Live website: [wordloom-wfoe.onrender.com](https://wordloom-wfoe.onrender.com)
+Wordloom lets you save the words you don't know, practice them until they stick, and get AI feedback when you try using them in a sentence.
 
-Wordloom helps learners collect unfamiliar English words, practice them through active recall, and revisit them over time. It brings vocabulary lookup, practice activities, and review tracking into one place.
+🌐 **Try it live:** [wordloom-wfoe.onrender.com](https://wordloom-wfoe.onrender.com)
 
-## Features
+## What you can do
 
-- **Build a vocabulary collection:** Look up up to ten words at a time or add your own definitions.
-- **Practice active recall:** Use flashcards, matching quizzes, cloze prompts, and sentence-writing exercises.
-- **Learn from reading:** Pick vocabulary from pasted reading material.
-- **Explore topics:** Discover related words through the Practice Studio.
-- **Track progress:** See due reviews, learning activity, and difficult words.
-- **Choose how to save:** Keep a guest collection in your browser or use an account to sync across devices when account services are configured.
-- **Back up your words:** Export and import collections as JSON files.
-- **Optional AI feedback:** Request feedback on a sentence when the server's AI integration is enabled.
+- **Save new words:** look up to ten words at once, or add your own definitions
+- **Practice them:** flashcards, matching quizzes, fill-in-the-blank and sentence writing
+- **Learn from what you read:** paste some text and pick out the words you don't know
+- **Find related words:** explore a topic and discover new words around it
+- **See your progress:** what's due for review, your activity, and the words you keep getting wrong
+- **Use it your way:** as a guest in your browser, or with an account that syncs across devices
+- **Back up your words:** export and import your collection as a JSON file
+- **Get AI feedback:** write a sentence with a new word and see if you used it right
 
 ## Tech Stack
 
@@ -160,4 +160,10 @@ Guest collections are browser-specific. Export and import a JSON backup, or use 
 
 Keep the page open while offline updates retry. If a conflict appears, choose the version you want to retain.
 
-[GitHub](https://github.com/lorris02) • [Portfolio](https://jonathanilori.com/) • [Email](mailto:ilorijonathan947@gmail.com)
+## License
+
+MIT, see [LICENSE](LICENSE).
+
+---
+
+Built by Jonathan Ilori • [GitHub](https://github.com/lorris02) • [Portfolio](https://jonathanilori.com/) • [Email](mailto:ilorijonathan947@gmail.com)
