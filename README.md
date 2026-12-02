@@ -166,4 +166,4 @@ MIT, see [LICENSE](LICENSE).
 
 ---
 
-Built by Jonathan Ilori • [GitHub](https://github.com/lorris02) • [Portfolio](https://jonathanilori.com/) • [Email](mailto:ilorijonathan947@gmail.com)
+[GitHub](https://github.com/lorris02) • [Portfolio](https://jonathanilori.com/) • [Email](mailto:ilorijonathan947@gmail.com)
