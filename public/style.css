@@ -1300,6 +1300,7 @@ summary {
   z-index: 40;
   left: 50%;
   bottom: 24px;
+  width: max-content;
   max-width: min(460px, calc(100vw - 32px));
   padding: 11px 18px;
   border: 2px solid var(--line);
@@ -1323,30 +1324,169 @@ summary {
 
 /* Footer */
 footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 24px;
-  padding: 24px;
   background: var(--pine);
   color: var(--on-pine);
-  font-size: 0.92rem;
+  font-size: 0.95rem;
+}
+
+.footer-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  gap: 32px;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 44px 24px 32px;
 }
 
 .footer-brand strong {
   font-family: var(--display);
-  font-size: 1.2rem;
+  font-size: 1.5rem;
 }
 
-.footer-links {
+.footer-brand p {
+  max-width: 34ch;
+  margin-top: 8px;
+  opacity: 0.85;
+}
+
+.footer-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px !important;
+  padding: 6px 12px;
+  border: 1px solid rgba(248, 241, 223, 0.25);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  opacity: 1 !important;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mint);
+}
+
+.footer-column {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.footer-column h2 {
+  margin-bottom: 4px;
+  font-family: var(--body);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sun);
+}
+
+.footer-column a,
+.footer-column .text-button {
+  color: var(--on-pine);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.footer-column a:hover,
+.footer-column .text-button:hover {
+  color: var(--sun);
+  text-decoration: underline;
+}
+
+.footer-bottom {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 20px;
+  justify-content: space-between;
+  gap: 8px 24px;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 18px 24px 24px;
+  border-top: 1px solid rgba(248, 241, 223, 0.18);
+  font-size: 0.82rem;
+  opacity: 0.7;
 }
 
-.footer-links .text-button:hover {
+/* Export choices */
+.export-options {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.export-option {
+  display: grid;
+  gap: 2px;
+  padding: 14px 16px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+  text-align: left;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.export-option:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+.export-option span {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* Remove confirmation on a word card */
+.button.danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+.confirm-remove {
+  align-items: center;
+  gap: 8px;
+}
+
+.confirm-remove span {
+  margin-right: auto;
+  color: var(--danger) !important;
+  font-weight: 700;
+}
+
+/* Undo button inside the toast */
+#toast.has-action {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  pointer-events: auto;
+}
+
+.toast-action {
+  padding: 4px 12px;
+  border: 1px solid var(--on-pine);
+  border-radius: 999px;
+  background: none;
   color: var(--sun);
+  font-weight: 700;
+}
+
+/* Main gets focus on page changes for screen readers; hide the text cursor caret browsing would show there. */
+#main {
+  caret-color: transparent;
+}
+
+#main:focus {
+  outline: none;
+}
+
+#main input,
+#main textarea {
+  caret-color: auto;
 }
 
 @keyframes card-in {
@@ -1418,6 +1558,16 @@ footer {
 
 /* Phone */
 @media (max-width: 620px) {
+  .footer-inner {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+    padding-top: 32px;
+  }
+
+  .footer-brand {
+    grid-column: 1 / -1;
+  }
+
   main {
     padding: 18px 16px 44px;
   }

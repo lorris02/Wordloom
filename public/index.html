@@ -56,17 +56,47 @@
     </div>
     <main id="main" tabindex="-1"></main>
     <footer>
-      <div class="footer-brand">
-        <strong>Wordloom</strong>
-        <p id="storage-note">Saved in this browser. No account needed.</p>
+      <div class="footer-inner">
+        <div class="footer-brand">
+          <strong>Wordloom</strong>
+          <p>Save the words you don’t know and practice them until they stick.</p>
+          <p class="footer-status"><span class="status-dot" aria-hidden="true"></span><span id="storage-note">Saved in this browser. No account needed.</span></p>
+        </div>
+        <div class="footer-column">
+          <h2>Your words</h2>
+          <button type="button" class="text-button" id="export">Export my words</button>
+          <button type="button" class="text-button" id="import-backup">Import a backup</button>
+          <input type="file" id="import" accept="application/json,.json" hidden />
+        </div>
+        <div class="footer-column">
+          <h2>About</h2>
+          <a href="https://dictionaryapi.dev/" target="_blank" rel="noreferrer">Dictionary source</a>
+          <a href="https://github.com/lorris02/Wordloom" target="_blank" rel="noreferrer">Source code</a>
+        </div>
       </div>
-      <div class="footer-links">
-        <button class="text-button" id="export">Export my words</button>
-        <button type="button" class="text-button" id="import-backup">Import a backup</button>
-        <input type="file" id="import" accept="application/json,.json" hidden />
-        <a href="https://dictionaryapi.dev/" target="_blank" rel="noreferrer">Dictionary source</a>
+      <div class="footer-bottom">
+        <span>© 2026 Wordloom</span>
+        <span>Definitions from the Free Dictionary API and Wiktionary</span>
       </div>
     </footer>
+    <dialog id="export-dialog" aria-labelledby="export-title">
+      <div class="dialog-heading">
+        <h2 id="export-title">Export your words</h2>
+        <button type="button" class="icon-button" id="close-export" aria-label="Close export">×</button>
+      </div>
+      <p>Pick a format.</p>
+      <div class="export-options">
+        <button type="button" class="export-option" data-export="csv">
+          <strong>Spreadsheet</strong><span>.csv file that opens in Excel or Google Sheets</span>
+        </button>
+        <button type="button" class="export-option" data-export="txt">
+          <strong>Word list</strong><span>.txt file you can read, print or share</span>
+        </button>
+        <button type="button" class="export-option" data-export="json">
+          <strong>Backup</strong><span>.json file you can import back into Wordloom later</span>
+        </button>
+      </div>
+    </dialog>
     <dialog id="add-dialog" aria-labelledby="add-title">
       <form id="add-form">
         <div class="dialog-heading">

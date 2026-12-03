@@ -39,7 +39,8 @@ let view = ['today', 'collection', 'practice', 'progress'].includes(location.has
 let session = null,
   aiAvailable = false,
   filter = '',
-  sort = 'recent';
+  sort = 'recent',
+  pendingDelete = null;
 const todayKey = t => new Date(t).toLocaleDateString('en-CA');
 const todaysReviews = () => data.history.filter(h => todayKey(h.at) === todayKey(Date.now())).length;
 let account;
@@ -55,15 +56,30 @@ function save() {
     toast('Browser storage is unavailable. Export your words to keep a backup.');
   }
 }
-function toast(message) {
-  $('#toast').textContent = message;
-  $('#toast').classList.add('visible');
+// An optional action (like Undo) turns the toast into a small bar with one button.
+function toast(message, action) {
+  const el = $('#toast');
+  el.textContent = message;
+  if (action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'toast-action';
+    button.textContent = action.label;
+    button.onclick = () => {
+      el.classList.remove('visible');
+      action.run();
+    };
+    el.append(' ', button);
+  }
+  el.classList.toggle('has-action', Boolean(action));
+  el.classList.add('visible');
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => $('#toast').classList.remove('visible'), 4000);
+  toast.timer = setTimeout(() => el.classList.remove('visible'), action ? 7000 : 4000);
 }
+// Definitions from the Free Dictionary API come from Wiktionary, so link people to the readable page.
 function source(w) {
   return w.source === 'dictionary'
-    ? `<a href="https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(w.word)}" target="_blank" rel="noreferrer">Dictionary definition</a>`
+    ? `<a href="https://en.wiktionary.org/wiki/${encodeURIComponent(w.word)}" target="_blank" rel="noreferrer">Dictionary definition</a>`
     : w.source === 'starter'
       ? 'Wordloom starter definition'
       : 'Your own definition';
@@ -171,7 +187,7 @@ function renderCollection() {
       'Your words.',
       `${data.words.length} words collected. Each one is a new way to express yourself.`,
     ) +
-    `<div class="toolbar"><input class="search" id="search" type="search" placeholder="Find a word or meaning" aria-label="Search words" value="${escape(filter)}"><select id="sort" aria-label="Sort words"><option value="recent" ${sort === 'recent' ? 'selected' : ''}>Recently added</option><option value="az" ${sort === 'az' ? 'selected' : ''}>Alphabetical</option><option value="due" ${sort === 'due' ? 'selected' : ''}>Next review</option></select></div><div class="collection-grid">${words.map(w => `<article class="word-card"><div class="word-card-top"><h3>${escape(w.word)}</h3>${sound(w)}</div><div class="pronunciation">${escape(w.phonetic)} ${escape(w.part)}</div><p>${escape(w.definition)}</p>${w.example ? `<div class="example">${escape(w.example)}</div>` : ''}<div class="source-note">${source(w)}</div><div class="word-card-bottom"><span>${isDue(w) ? 'Ready for review' : `Review ${new Date(w.due).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`}</span><button class="delete-word" data-edit="${escape(w.id)}">Edit</button><button class="delete-word" data-delete="${escape(w.id)}">Remove</button></div></article>`).join('')}</div>${!words.length ? empty(data.words.length ? 'No words match that search.' : 'An empty page. A fresh start.', data.words.length ? 'Try another word or meaning.' : 'Add a word you’ve always wanted to use.', !data.words.length) : ''}`
+    `<div class="toolbar"><input class="search" id="search" type="search" placeholder="Find a word or meaning" aria-label="Search words" value="${escape(filter)}"><select id="sort" aria-label="Sort words"><option value="recent" ${sort === 'recent' ? 'selected' : ''}>Recently added</option><option value="az" ${sort === 'az' ? 'selected' : ''}>Alphabetical</option><option value="due" ${sort === 'due' ? 'selected' : ''}>Next review</option></select></div><div class="collection-grid">${words.map(w => `<article class="word-card"><div class="word-card-top"><h3>${escape(w.word)}</h3>${sound(w)}</div><div class="pronunciation">${escape(w.phonetic)} ${escape(w.part)}</div><p>${escape(w.definition)}</p>${w.example ? `<div class="example">${escape(w.example)}</div>` : ''}<div class="source-note">${source(w)}</div>${pendingDelete === w.id ? `<div class="word-card-bottom confirm-remove" role="group" aria-label="Confirm removing ${escape(w.word)}"><span>Remove this word?</span><button class="button danger compact" data-confirm-delete="${escape(w.id)}">Remove</button><button class="button quiet compact" data-cancel-delete>Keep</button></div>` : `<div class="word-card-bottom"><span>${isDue(w) ? 'Ready for review' : `Review ${new Date(w.due).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`}</span><button class="delete-word" data-edit="${escape(w.id)}">Edit</button><button class="delete-word" data-delete="${escape(w.id)}">Remove</button></div>`}</article>`).join('')}</div>${!words.length ? empty(data.words.length ? 'No words match that search.' : 'An empty page. A fresh start.', data.words.length ? 'Try another word or meaning.' : 'Add a word you’ve always wanted to use.', !data.words.length) : ''}`
   );
 }
 function renderStudio() {
@@ -299,8 +315,14 @@ function showTop() {
   $('#main').focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
+// Leaving the Words page clears its search, so coming back shows every word again.
+function resetCollectionState(nextView) {
+  if (nextView !== 'collection') filter = '';
+  pendingDelete = null;
+}
 function go(nextView) {
   session = null;
+  resetCollectionState(nextView);
   view = nextView;
   location.hash = view;
   render();
@@ -359,15 +381,36 @@ function bindView() {
   document.querySelectorAll('[data-delete]').forEach(
     b =>
       (b.onclick = () => {
-        const w = data.words.find(w => w.id === b.dataset.delete);
-        if (
-          confirm(`Remove “${w.word}” from your collection? Export a backup first if you want to keep it.`)
-        ) {
-          data.words = data.words.filter(x => x.id !== w.id);
-          save();
-          render();
-          toast('Word removed.');
-        }
+        pendingDelete = b.dataset.delete;
+        render();
+        document.querySelector('[data-cancel-delete]')?.focus();
+      }),
+  );
+  document.querySelectorAll('[data-cancel-delete]').forEach(
+    b =>
+      (b.onclick = () => {
+        pendingDelete = null;
+        render();
+      }),
+  );
+  document.querySelectorAll('[data-confirm-delete]').forEach(
+    b =>
+      (b.onclick = () => {
+        const index = data.words.findIndex(w => w.id === b.dataset.confirmDelete);
+        if (index === -1) return;
+        const [removed] = data.words.splice(index, 1);
+        pendingDelete = null;
+        save();
+        render();
+        toast(`Removed “${removed.word}”.`, {
+          label: 'Undo',
+          run: () => {
+            data.words.splice(index, 0, removed);
+            save();
+            render();
+            toast(`“${removed.word}” is back.`);
+          },
+        });
       }),
   );
   document.querySelectorAll('[data-edit]').forEach(b => (b.onclick = () => editWord(b.dataset.edit)));
@@ -593,9 +636,16 @@ $('#add-form').onsubmit = async e => {
     $('#add-status').textContent = 'A custom meaning needs exactly one word.';
     return;
   }
-  words = words.filter(w => !data.words.some(a => a.word === w));
+  const alreadyHave = words.filter(w => data.words.some(a => a.word === w));
+  words = words.filter(w => !alreadyHave.includes(w));
+  const alreadyNote = alreadyHave.length
+    ? `Already in your words: ${alreadyHave.join(', ')}.`
+    : '';
   if (!words.length) {
-    $('#add-status').textContent = 'These words are already in your collection.';
+    $('#add-status').textContent =
+      alreadyHave.length === 1
+        ? `“${alreadyHave[0]}” is already in your words.`
+        : 'These words are already in your collection.';
     return;
   }
   $('#save-words').disabled = true;
@@ -647,11 +697,13 @@ $('#add-form').onsubmit = async e => {
   if (failed.length) {
     $('#new-words').value = failed.join(', ');
     $('#add-status').textContent =
-      `${added.length ? `Added ${added.length} words. ` : ''}Couldn’t look up: ${failed.join(', ')}. Check spelling, try again, or enter your own meaning.`;
+      `${added.length ? `Added ${added.length} words. ` : ''}Couldn’t look up: ${failed.join(', ')}. Check spelling, try again, or enter your own meaning.${alreadyNote ? ` ${alreadyNote}` : ''}`;
   } else {
     $('#add-dialog').close();
     $('#add-form').reset();
-    toast(`Added ${added.length} ${added.length === 1 ? 'word' : 'words'} to your collection.`);
+    toast(
+      `Added ${added.length} ${added.length === 1 ? 'word' : 'words'} to your collection.${alreadyNote ? ` ${alreadyNote}` : ''}`,
+    );
   }
 };
 function editWord(id) {
@@ -677,16 +729,55 @@ function editWord(id) {
   };
 }
 $('#import-backup').onclick = () => $('#import').click();
-$('#export').onclick = () => {
-  const blob = new Blob([JSON.stringify({ version: 1, ...data }, null, 2)], { type: 'application/json' });
+function download(content, type, extension) {
+  const blob = new Blob([content], { type });
   const url = URL.createObjectURL(blob),
     a = document.createElement('a');
   a.href = url;
-  a.download = `wordloom-${todayKey(Date.now())}.json`;
+  a.download = `wordloom-${todayKey(Date.now())}.${extension}`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  toast('Backup exported.');
+}
+// Quote every CSV cell, and prefix cells starting with = + - @ so spreadsheets don't run them as formulas.
+function csvCell(value) {
+  let text = String(value ?? '');
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+const shortDate = t => (t ? new Date(t).toLocaleDateString('en-CA') : '');
+const exporters = {
+  csv: () => {
+    const rows = [['Word', 'Part of speech', 'Pronunciation', 'Meaning', 'Example', 'Added', 'Next review', 'Stage']];
+    for (const w of data.words)
+      rows.push([w.word, w.part, w.phonetic, w.definition, w.example, shortDate(w.added), shortDate(w.due), stage(w)]);
+    // The BOM makes Excel open accented characters and IPA symbols correctly.
+    download('﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n'), 'text/csv;charset=utf-8', 'csv');
+    return 'Spreadsheet downloaded.';
+  },
+  txt: () => {
+    const lines = data.words.map(
+      w =>
+        `${w.word}${w.part ? ` (${w.part})` : ''}${w.phonetic ? `  ${w.phonetic}` : ''}\n  ${w.definition}${w.example ? `\n  “${w.example}”` : ''}`,
+    );
+    download(`My Wordloom words (${data.words.length})\n\n${lines.join('\n\n')}\n`, 'text/plain;charset=utf-8', 'txt');
+    return 'Word list downloaded.';
+  },
+  json: () => {
+    download(JSON.stringify({ version: 1, ...data }, null, 2), 'application/json', 'json');
+    return 'Backup downloaded. Use “Import a backup” to bring it back later.';
+  },
 };
+$('#export').onclick = () => $('#export-dialog').showModal();
+$('#close-export').onclick = () => $('#export-dialog').close();
+document.querySelectorAll('[data-export]').forEach(
+  b =>
+    (b.onclick = () => {
+      if (!data.words.length) return toast('Add some words before exporting.');
+      const message = exporters[b.dataset.export]();
+      $('#export-dialog').close();
+      toast(message);
+    }),
+);
 $('#import').onchange = async e => {
   const file = e.target.files[0];
   if (!file) return;
@@ -742,6 +833,7 @@ window.addEventListener('hashchange', () => {
   const hash = location.hash.slice(1);
   if (['today', 'collection', 'practice', 'progress'].includes(hash) && hash !== view) {
     session = null;
+    resetCollectionState(hash);
     view = hash;
     render();
   }
