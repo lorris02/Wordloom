@@ -6,6 +6,8 @@ Wordloom lets you save the words you don't know, practice them until they stick,
 
 🌐 **Try it live:** [wordloom-wfoe.onrender.com](https://wordloom-wfoe.onrender.com)
 
+![Wordloom home page with today's word and daily review goal](docs/screenshot.png)
+
 ## What you can do
 
 - **Save new words:** look up to ten words at once, or add your own definitions
