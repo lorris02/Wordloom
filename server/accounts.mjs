@@ -145,6 +145,7 @@ const publicUser = row => ({
   name: row.display_name,
   email: row.email || null,
   emailConfirmed: Boolean(row.email_verified ?? 1),
+  createdAt: row.created_at ?? null,
 });
 
 export async function readJSON(request, max = 262144) {
@@ -193,6 +194,7 @@ export function cleanCollection(value) {
   const words = value.words.map(safeWord);
   if (new Set(words.map(w => w.id)).size !== words.length)
     throw new ApiError(400, 'Each word needs a unique ID.');
+  const settings = cleanSettings(value.settings);
   const history = value.history.map(h => {
     if (
       !h ||
@@ -205,7 +207,16 @@ export function cleanCollection(value) {
       throw new ApiError(400, 'Invalid review history.');
     return { at: h.at, word: h.word, rating: h.rating, mode: h.mode };
   });
-  return { words, history };
+  return { words, history, settings };
+}
+export const DAILY_GOALS = [3, 5, 10, 20];
+// Settings are optional, so older collections without them still load with the defaults.
+export function cleanSettings(value) {
+  const settings = value && typeof value === 'object' ? value : {};
+  return {
+    dailyGoal: DAILY_GOALS.includes(settings.dailyGoal) ? settings.dailyGoal : 5,
+    autoPlay: settings.autoPlay !== false,
+  };
 }
 async function limit(db, bucket, max, period) {
   const now = Date.now();
@@ -252,6 +263,9 @@ export async function accountAPI(request, env) {
     '/api/account/confirm/complete': 'POST',
     '/api/account/confirm/resend': 'POST',
     '/api/account/contact': 'POST',
+    '/api/account/profile': 'POST',
+    '/api/account/password/change': 'POST',
+    '/api/account/delete': 'POST',
     '/api/account/logout': 'POST',
     '/api/collection': 'GET, PUT',
   };
@@ -305,6 +319,50 @@ export async function accountAPI(request, env) {
   }
   await limit(db, 'auth:' + ip, 40, 600000);
   const body = await readJSON(request);
+  if (path === '/api/account/profile') {
+    const account = await requireUser(request, db);
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (name.length < 1 || name.length > 50) throw new ApiError(400, 'Enter your name, up to 50 characters.');
+    await db.prepare('UPDATE users SET display_name=? WHERE id=?').bind(name, account.id).run();
+    return json({ user: publicUser({ ...account, display_name: name }) });
+  }
+  // Changing or deleting needs the current password, so a device left signed in can't be taken over.
+  async function confirmPassword(account, password) {
+    await limit(db, 'confirm-password:' + account.id, 10, 900000);
+    const actual =
+      typeof password === 'string' && password.length <= 128
+        ? await passwordHash(password, account.password_salt || randomSalt(), env.PASSWORD_PEPPER || '')
+        : '';
+    if (!account.password_hash || !sameHash(actual, account.password_hash))
+      throw new ApiError(401, 'Your current password is incorrect.');
+  }
+  if (path === '/api/account/password/change') {
+    const account = await requireUser(request, db);
+    await confirmPassword(account, body.currentPassword);
+    if (!validPassword(body.newPassword))
+      throw new ApiError(400, 'Use a new password between 8 and 128 characters.');
+    const salt = randomSalt(),
+      hash = await passwordHash(body.newPassword, salt, env.PASSWORD_PEPPER || '');
+    // Other devices are signed out; this one stays signed in.
+    await db.batch([
+      db.prepare('UPDATE users SET password_salt=?,password_hash=? WHERE id=?').bind(salt, hash, account.id),
+      db.prepare('DELETE FROM sessions WHERE user_id=? AND token_hash<>?').bind(account.id, account.token_hash),
+    ]);
+    return json({ ok: true });
+  }
+  if (path === '/api/account/delete') {
+    const account = await requireUser(request, db);
+    await confirmPassword(account, body.password);
+    // Child rows are removed first so this works whether or not the database enforces cascades.
+    await db.batch([
+      db.prepare('DELETE FROM sessions WHERE user_id=?').bind(account.id),
+      db.prepare('DELETE FROM collections WHERE user_id=?').bind(account.id),
+      db.prepare('DELETE FROM password_resets WHERE user_id=?').bind(account.id),
+      db.prepare('DELETE FROM email_confirmations WHERE user_id=?').bind(account.id),
+      db.prepare('DELETE FROM users WHERE id=?').bind(account.id),
+    ]);
+    return json({ ok: true }, 200, { 'Set-Cookie': setCookie(SESSION, '', 0) });
+  }
   if (path === '/api/account/contact') {
     const account = await requireUser(request, db),
       email = normalizedEmail(body.email);
@@ -336,7 +394,7 @@ export async function accountAPI(request, env) {
     const username = await freeUsername(db, email);
     // Without an email service (local runs), accounts are confirmed straight away.
     const confirmed = emailReady(env) ? 0 : 1;
-    const user = { id: crypto.randomUUID(), username, display_name: name, email, email_verified: confirmed },
+    const user = { id: crypto.randomUUID(), username, display_name: name, email, email_verified: confirmed, created_at: Date.now() },
       salt = randomSalt(),
       fresh = await newSession(db, user);
     try {

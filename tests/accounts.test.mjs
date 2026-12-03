@@ -362,3 +362,72 @@ test('accounts made before email confirmation stay confirmed', () => {
   assert.equal(sqlite.prepare('SELECT email_verified FROM users').get().email_verified, 1);
   sqlite.close();
 });
+test('signed-in user can change their name', async t => {
+  const f = fixture(t);
+  await signup(f);
+  const updated = await f.call('account/profile', { name: '  New Name  ' });
+  assert.equal(updated.value.user.name, 'New Name');
+  assert.equal((await f.call('account/me')).value.user.name, 'New Name');
+  assert.equal((await f.call('account/profile', { name: ' ' })).response.status, 400);
+  assert.equal((await f.call('account/profile', { name: 'x'.repeat(51) })).response.status, 400);
+});
+test('changing the password needs the current one and signs out other devices', async t => {
+  const f = fixture(t);
+  await signup(f);
+  const other = [...f.jar];
+  await f.call('account/password/login', { identifier: 'learner@example.com', password });
+  assert.equal(
+    (await f.call('account/password/change', { currentPassword: wrongPassword, newPassword })).response.status,
+    401,
+  );
+  assert.equal(
+    (await f.call('account/password/change', { currentPassword: password, newPassword: 'short' })).response.status,
+    400,
+  );
+  assert.equal(
+    (await f.call('account/password/change', { currentPassword: password, newPassword })).response.status,
+    200,
+  );
+  assert.ok((await f.call('account/me')).value.user, 'this device stays signed in');
+  const thisDevice = [...f.jar];
+  f.jar.clear();
+  for (const [k, v] of other) f.jar.set(k, v);
+  assert.equal((await f.call('account/me')).value.user, null, 'the other device is signed out');
+  f.jar.clear();
+  for (const [k, v] of thisDevice) f.jar.set(k, v);
+  await f.call('account/logout', {});
+  assert.equal(
+    (await f.call('account/password/login', { identifier: 'learner@example.com', password })).response.status,
+    401,
+  );
+  assert.equal(
+    (await f.call('account/password/login', { identifier: 'learner@example.com', password: newPassword }))
+      .response.status,
+    200,
+  );
+});
+test('deleting an account needs the password and removes everything', async t => {
+  const f = fixture(t);
+  await signup(f);
+  const data = { words: [structuredClone(starterWords[0])], history: [] };
+  await f.call('collection', { data, revision: 0 }, 'PUT');
+  assert.equal((await f.call('account/delete', { password: wrongPassword })).response.status, 401);
+  assert.equal(f.sqlite.prepare('SELECT count(*) AS n FROM users').get().n, 1);
+  assert.equal((await f.call('account/delete', { password })).response.status, 200);
+  for (const table of ['users', 'sessions', 'collections', 'password_resets', 'email_confirmations'])
+    assert.equal(f.sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get().n, 0, table);
+  assert.equal((await f.call('account/me')).value.user, null);
+  assert.equal(
+    (await f.call('account/password/login', { identifier: 'learner@example.com', password })).response.status,
+    401,
+  );
+});
+test('collection settings are kept, cleaned and default when missing', async t => {
+  const f = fixture(t);
+  await signup(f);
+  const words = [structuredClone(starterWords[0])];
+  await f.call('collection', { data: { words, history: [], settings: { dailyGoal: 10, autoPlay: true, extra: 1 } }, revision: 0 }, 'PUT');
+  assert.deepEqual((await f.call('collection')).value.data.settings, { dailyGoal: 10, autoPlay: true });
+  await f.call('collection', { data: { words, history: [], settings: { dailyGoal: 999 } }, revision: 1 }, 'PUT');
+  assert.deepEqual((await f.call('collection')).value.data.settings, { dailyGoal: 5, autoPlay: true });
+});

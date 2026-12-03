@@ -175,7 +175,7 @@ export class CloudCollection {
   }
 }
 
-export function setupAccounts({ getData, loadData, loadGuest, toast }) {
+export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile, leaveProfile }) {
   let user = null,
     mode = 'login',
     resetAvailable = false,
@@ -226,48 +226,8 @@ export function setupAccounts({ getData, loadData, loadGuest, toast }) {
       guestButton.textContent = 'Import guest words';
       guestButton.onclick = () =>
         run(async () => {
-          let guest;
-          try {
-            guest = JSON.parse(localStorage.getItem('wordloom-v1'));
-          } catch {}
-          if (!Array.isArray(guest?.words)) throw Error('There are no saved guest words on this device.');
-          const current = structuredClone(getData()),
-            known = new Set(current.words.map(w => normalizeWord(w.word)));
-          let count = 0;
-          for (const raw of guest.words.filter(validWord)) {
-            const w = safeWord(raw);
-            if (!known.has(normalizeWord(w.word))) {
-              w.id = crypto.randomUUID();
-              current.words.push(w);
-              known.add(normalizeWord(w.word));
-              count++;
-            }
-          }
-          if (current.words.length > 5000)
-            throw Error('Keep your account collection under 5,000 words. Export a guest backup instead.');
-          const reviews = new Set(current.history.map(h => JSON.stringify([h.at, h.word, h.rating, h.mode])));
-          for (const h of Array.isArray(guest.history) ? guest.history : []) {
-            if (
-              h &&
-              Number.isFinite(h.at) &&
-              typeof h.word === 'string' &&
-              h.word.length <= 80 &&
-              ['again', 'hard', 'good', 'easy'].includes(h.rating) &&
-              ['flash', 'quiz', 'sentence', 'cloze'].includes(h.mode)
-            ) {
-              const key = JSON.stringify([h.at, h.word, h.rating, h.mode]);
-              if (!reviews.has(key)) {
-                current.history.push({ at: h.at, word: h.word, rating: h.rating, mode: h.mode });
-                reviews.add(key);
-              }
-            }
-          }
-          current.history = current.history.sort((a, b) => a.at - b.at).slice(-20000);
-          cloud.save(current);
-          loadData(current);
-          await cloud.flush();
+          await importGuestWords();
           draw();
-          toast(`Imported ${count} guest words. Your existing account words were kept.`);
         });
       actions.append(guestButton);
     }
@@ -330,26 +290,72 @@ export function setupAccounts({ getData, loadData, loadGuest, toast }) {
     if ($('#logout'))
       $('#logout').onclick = () =>
         run(async () => {
-          await cloud.flush();
-          const pending = cloud.dirty;
-          await api('account/logout', {});
-          if (!pending) {
-            try {
-              localStorage.removeItem(cacheKey(user.id));
-            } catch {}
-          }
-          cloud.stop();
-          user = null;
-          loadGuest();
-          refresh();
+          await signOut();
           dialog.close();
-          toast(
-            pending
-              ? 'Signed out. Pending changes remain on this device until you sign into this account again.'
-              : 'Signed out. You’re back in guest mode.',
-          );
         });
     if (busy) dialog.querySelectorAll('button,input').forEach(el => (el.disabled = true));
+  }
+  async function importGuestWords() {
+    let guest;
+    try {
+      guest = JSON.parse(localStorage.getItem('wordloom-v1'));
+    } catch {}
+    if (!Array.isArray(guest?.words)) throw Error('There are no saved guest words on this device.');
+    const current = structuredClone(getData()),
+      known = new Set(current.words.map(w => normalizeWord(w.word)));
+    let count = 0;
+    for (const raw of guest.words.filter(validWord)) {
+      const w = safeWord(raw);
+      if (!known.has(normalizeWord(w.word))) {
+        w.id = crypto.randomUUID();
+        current.words.push(w);
+        known.add(normalizeWord(w.word));
+        count++;
+      }
+    }
+    if (current.words.length > 5000)
+      throw Error('Keep your account collection under 5,000 words. Export a guest backup instead.');
+    const reviews = new Set(current.history.map(h => JSON.stringify([h.at, h.word, h.rating, h.mode])));
+    for (const h of Array.isArray(guest.history) ? guest.history : []) {
+      if (
+        h &&
+        Number.isFinite(h.at) &&
+        typeof h.word === 'string' &&
+        h.word.length <= 80 &&
+        ['again', 'hard', 'good', 'easy'].includes(h.rating) &&
+        ['flash', 'quiz', 'sentence', 'cloze'].includes(h.mode)
+      ) {
+        const key = JSON.stringify([h.at, h.word, h.rating, h.mode]);
+        if (!reviews.has(key)) {
+          current.history.push({ at: h.at, word: h.word, rating: h.rating, mode: h.mode });
+          reviews.add(key);
+        }
+      }
+    }
+    current.history = current.history.sort((a, b) => a.at - b.at).slice(-20000);
+    cloud.save(current);
+    loadData(current);
+    await cloud.flush();
+    toast(`Imported ${count} guest words. Your existing account words were kept.`);
+  }
+  async function signOut() {
+    await cloud.flush();
+    const pending = cloud.dirty;
+    await api('account/logout', {});
+    if (!pending) {
+      try {
+        localStorage.removeItem(cacheKey(user.id));
+      } catch {}
+    }
+    cloud.stop();
+    user = null;
+    loadGuest();
+    refresh();
+    toast(
+      pending
+        ? 'Signed out. Pending changes remain on this device until you sign into this account again.'
+        : 'Signed out. You’re back in guest mode.',
+    );
   }
   async function run(action) {
     if (busy) return;
@@ -431,7 +437,118 @@ export function setupAccounts({ getData, loadData, loadGuest, toast }) {
       toast('You’re signed in. Your account collection is ready.');
     });
   }
-  $('#account-open').onclick = () => open();
+  // Profile page: signed-in people get a full page instead of the small dialog.
+  const memberSince = () =>
+    user?.createdAt
+      ? new Date(user.createdAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+      : '';
+  const profileTabs = {
+    profile: stats =>
+      `<section class="profile-card"><div class="profile-identity"><span class="profile-avatar" aria-hidden="true">${escape(user.name.trim()[0] || '?').toUpperCase()}</span><div><h2>${escape(user.name)}</h2><p>${escape(user.email || '')}</p>${memberSince() ? `<p class="profile-muted">Member since ${memberSince()}</p>` : ''}</div></div><div class="profile-stats"><div><strong>${stats.words}</strong><span>words</span></div><div><strong>${stats.reviews}</strong><span>reviews</span></div><div><strong>${stats.streak}</strong><span>day streak</span></div></div></section>` +
+      `<section class="profile-section"><h2>Your details</h2><form id="profile-name-form" class="profile-form"><label for="profile-name">Name</label><div class="profile-row"><input id="profile-name" maxlength="50" required autocomplete="name" value="${escape(user.name)}"><button class="button primary compact">Save name</button></div></form>` +
+      `<form id="profile-email-form" class="profile-form"><label for="profile-email">Email</label><div class="profile-row"><input id="profile-email" type="email" maxlength="254" required autocomplete="email" value="${escape(user.email || '')}"><button class="button secondary compact">Save email</button></div><p class="hint">If you change it, we’ll send a link to confirm the new address.</p></form>` +
+      (user.emailConfirmed === false
+        ? `<div class="notice"><p>Confirm <strong>${escape(user.email)}</strong> with the link we sent. Until then, signing in on other devices won’t work.</p><button class="button secondary compact" id="profile-resend">Send the link again</button></div>`
+        : '') +
+      `</section>`,
+    data: () =>
+      `<section class="profile-section"><h2>Sync</h2><p class="profile-muted">${escape($('#sync-status').textContent || 'Saved to your account.')}</p>` +
+      (cloud.conflict
+        ? `<div class="notice"><p>Another device saved a different version. Export a backup before replacing either version.</p><button class="button secondary compact" id="profile-use-cloud">Use cloud version</button> <button class="button secondary compact" id="profile-use-local">Keep this device’s version</button></div>`
+        : '') +
+      `<button class="button secondary compact" id="profile-sync">Save now</button></section>` +
+      `<section class="profile-section"><h2>Your words</h2><div class="profile-actions"><button class="button secondary compact" id="profile-export">Export my words</button><button class="button secondary compact" id="profile-import">Import a backup</button><button class="button secondary compact" id="profile-guest">Import guest words</button></div><p class="hint">Guest words are ones you saved on this device before signing in.</p></section>`,
+    security: () =>
+      `<section class="profile-section"><h2>Change password</h2><form id="profile-password-form" class="profile-form"><label for="profile-current">Current password</label><input id="profile-current" type="password" autocomplete="current-password" maxlength="128" required><label for="profile-new">New password</label><input id="profile-new" type="password" autocomplete="new-password" minlength="8" maxlength="128" required><label for="profile-repeat">Repeat new password</label><input id="profile-repeat" type="password" autocomplete="new-password" minlength="8" maxlength="128" required><p class="hint">At least 8 characters. Your other devices will be signed out.</p><button class="button primary compact">Update password</button></form></section>` +
+      `<section class="profile-section"><h2>Sign out</h2><p class="profile-muted">Your words stay saved to your account.</p><button class="button secondary compact" id="profile-logout">Sign out</button></section>` +
+      `<section class="profile-section danger-zone"><h2>Delete account</h2><p>This deletes your account and every word saved to it. It can’t be undone, so export your words first if you want to keep them.</p><form id="profile-delete-form" class="profile-form"><label for="profile-delete-password">Password</label><input id="profile-delete-password" type="password" autocomplete="current-password" maxlength="128" required><label class="profile-check"><input type="checkbox" id="profile-delete-sure" required> I understand this can’t be undone</label><button class="button danger compact">Delete my account</button></form></section>`,
+  };
+  async function runOnPage(action) {
+    const status = $('#profile-status');
+    if (busy) return;
+    busy = true;
+    status.textContent = '';
+    status.className = '';
+    $('#main').querySelectorAll('.profile-panel button, .profile-panel input').forEach(el => (el.disabled = true));
+    try {
+      await action(status);
+    } catch (error) {
+      status.className = 'error';
+      status.textContent = error.message;
+    } finally {
+      busy = false;
+      $('#main').querySelectorAll('.profile-panel button, .profile-panel input').forEach(el => (el.disabled = false));
+    }
+  }
+  function bindProfile(tab, rerender) {
+    const on = (selector, event, handler) => {
+      const el = $(selector);
+      if (el) el[event] = handler;
+    };
+    const submit = (selector, action) =>
+      on(selector, 'onsubmit', event => {
+        event.preventDefault();
+        runOnPage(action);
+      });
+    submit('#profile-name-form', async () => {
+      user = (await api('account/profile', { name: $('#profile-name').value })).user;
+      refresh();
+      rerender();
+      toast('Name updated.');
+    });
+    submit('#profile-email-form', async () => {
+      user = (await api('account/contact', { email: $('#profile-email').value })).user;
+      rerender();
+      toast(user.emailConfirmed ? 'Email updated.' : 'Email updated. Check your inbox to confirm it.');
+    });
+    on('#profile-resend', 'onclick', () =>
+      runOnPage(async status => {
+        status.className = 'ok';
+        status.textContent = (await api('account/confirm/resend', { email: user.email })).message;
+      }),
+    );
+    on('#profile-sync', 'onclick', () =>
+      runOnPage(async () => {
+        await cloud.flush();
+        rerender();
+      }),
+    );
+    on('#profile-use-cloud', 'onclick', () => runOnPage(async () => loadData(await cloud.resolve(false))));
+    on('#profile-use-local', 'onclick', () => runOnPage(async () => loadData(await cloud.resolve(true))));
+    on('#profile-export', 'onclick', () => $('#export').click());
+    on('#profile-import', 'onclick', () => $('#import-backup').click());
+    on('#profile-guest', 'onclick', () => runOnPage(importGuestWords));
+    submit('#profile-password-form', async status => {
+      if ($('#profile-new').value !== $('#profile-repeat').value)
+        throw Error('The new passwords don’t match.');
+      await api('account/password/change', {
+        currentPassword: $('#profile-current').value,
+        newPassword: $('#profile-new').value,
+      });
+      $('#profile-password-form').reset();
+      status.className = 'ok';
+      status.textContent = 'Password updated. Your other devices have been signed out.';
+    });
+    on('#profile-logout', 'onclick', () =>
+      runOnPage(async () => {
+        await signOut();
+        leaveProfile();
+      }),
+    );
+    submit('#profile-delete-form', async () => {
+      await api('account/delete', { password: $('#profile-delete-password').value });
+      try {
+        localStorage.removeItem(cacheKey(user.id));
+      } catch {}
+      cloud.stop();
+      user = null;
+      loadGuest();
+      refresh();
+      leaveProfile();
+      toast('Your account was deleted. You’re back in guest mode.');
+    });
+  }
+  $('#account-open').onclick = () => (user ? openProfile() : open());
   window.addEventListener('online', () => {
     void cloud.flush();
   });
@@ -449,6 +566,8 @@ export function setupAccounts({ getData, loadData, loadGuest, toast }) {
       return user;
     },
     save: data => cloud.save(data),
+    profileTab: (tab, stats) => profileTabs[tab](stats),
+    bindProfile,
     async initialize() {
       api('config')
         .then(config => {

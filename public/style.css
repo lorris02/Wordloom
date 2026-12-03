@@ -1322,6 +1322,193 @@ summary {
   transform: translate(-50%, 0);
 }
 
+/* Profile page */
+.profile-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.profile-tabs {
+  position: sticky;
+  top: 110px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+
+.profile-tab {
+  padding: 10px 14px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink);
+  font-weight: 600;
+  text-align: left;
+}
+
+.profile-tab:hover {
+  background: var(--paper-2);
+}
+
+.profile-tab.active {
+  background: var(--pine);
+  color: var(--on-pine);
+}
+
+.profile-panel {
+  display: grid;
+  gap: 20px;
+}
+
+#profile-status:empty {
+  display: none;
+}
+
+#profile-status {
+  padding: 10px 14px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+}
+
+#profile-status.ok {
+  background: var(--mint);
+}
+
+#profile-status.error {
+  background: var(--blush);
+  color: var(--danger);
+}
+
+.profile-card,
+.profile-section {
+  padding: 24px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.profile-section h2 {
+  margin-bottom: 8px;
+  font-size: 1.35rem;
+}
+
+.profile-identity {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.profile-identity h2 {
+  font-size: 1.7rem;
+}
+
+.profile-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  background: var(--sun);
+  font-family: var(--display);
+  font-size: 2rem;
+  font-weight: 700;
+}
+
+.profile-muted {
+  color: var(--muted);
+}
+
+.profile-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.profile-stats div {
+  padding: 14px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  text-align: center;
+}
+
+.profile-stats strong {
+  display: block;
+  font-family: var(--display);
+  font-size: 1.9rem;
+}
+
+.profile-stats span {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.profile-form {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.profile-form label {
+  margin-top: 8px;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.profile-form input:not([type='checkbox']),
+.profile-form select {
+  width: 100%;
+}
+
+.profile-form > .button {
+  justify-self: start;
+  margin-top: 10px;
+}
+
+.profile-row {
+  display: flex;
+  gap: 10px;
+}
+
+.profile-row input {
+  flex: 1;
+}
+
+.profile-check {
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500 !important;
+}
+
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.danger-zone {
+  border-color: var(--danger);
+  box-shadow: 5px 5px 0 var(--danger);
+}
+
+.danger-zone h2 {
+  color: var(--danger);
+}
+
 /* Footer */
 footer {
   background: var(--pine);
@@ -1558,6 +1745,43 @@ footer {
 
 /* Phone */
 @media (max-width: 620px) {
+  .profile-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .profile-tabs {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .profile-tab {
+    text-align: center;
+  }
+
+  .masthead-actions .button {
+    white-space: nowrap;
+  }
+
+  .masthead-actions .button.compact {
+    padding: 7px 10px;
+  }
+
+  #account-open {
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .profile-row {
+    flex-direction: column;
+  }
+
+  .profile-row .button {
+    align-self: flex-start;
+  }
+
   .footer-inner {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 24px;
@@ -1648,4 +1872,13 @@ footer {
     animation: none !important;
     transition: none !important;
   }
+}
+
+.profile-check input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  accent-color: var(--pine);
+  box-shadow: none;
 }

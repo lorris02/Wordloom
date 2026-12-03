@@ -33,14 +33,24 @@ try {
   storageProblem = true;
   data = { words: structuredClone(starterWords), history: [] };
 }
-let view = ['today', 'collection', 'practice', 'progress'].includes(location.hash.slice(1))
+const VIEWS = ['today', 'collection', 'practice', 'progress', 'profile'];
+// Opening #profile directly waits for the account check before showing the page.
+const startedOnProfile = location.hash === '#profile';
+let view = VIEWS.includes(location.hash.slice(1))
   ? location.hash.slice(1)
   : 'today';
 let session = null,
   aiAvailable = false,
   filter = '',
   sort = 'recent',
-  pendingDelete = null;
+  pendingDelete = null,
+  profileTab = 'profile';
+const DAILY_GOALS = [3, 5, 10, 20];
+// Settings live with the collection so they sync with an account; missing values use the defaults.
+const settings = () => ({
+  dailyGoal: DAILY_GOALS.includes(data.settings?.dailyGoal) ? data.settings.dailyGoal : 5,
+  autoPlay: data.settings?.autoPlay !== false,
+});
 const todayKey = t => new Date(t).toLocaleDateString('en-CA');
 const todaysReviews = () => data.history.filter(h => todayKey(h.at) === todayKey(Date.now())).length;
 let account;
@@ -131,6 +141,11 @@ function render() {
     month: 'long',
     day: 'numeric',
   });
+  // The profile page is for signed-in people; guests are sent to Today and shown sign-in instead.
+  if (view === 'profile' && !account?.user) {
+    view = 'today';
+    history.replaceState(null, '', '#today');
+  }
   let html = session
     ? renderSession()
     : view === 'today'
@@ -139,7 +154,9 @@ function render() {
         ? renderCollection()
         : view === 'practice'
           ? renderStudio()
-          : renderProgress();
+          : view === 'profile'
+            ? renderProfile()
+            : renderProgress();
   $('#main').innerHTML =
     (storageProblem
       ? '<div class="notice">Browser storage could not be loaded or saved. Export your words before leaving this page.</div>'
@@ -149,17 +166,18 @@ function render() {
 function renderToday() {
   const word = data.words.find(w => isDue(w)) || data.words[0];
   const done = todaysReviews(),
-    due = data.words.filter(w => isDue(w)).length;
+    due = data.words.filter(w => isDue(w)).length,
+    goal = settings().dailyGoal;
   const starterNote =
     !account?.user && data.words.some(w => w.source === 'starter')
       ? '<p class="starter-note">Your collection includes starter words to try. Add your own words whenever you’re ready.</p>'
       : '';
   const stitches = Array.from(
-    { length: 5 },
+    { length: goal },
     (_, index) => `<span class="${index < done ? 'done' : ''}"></span>`,
   ).join('');
   const hero = word
-    ? `<div class="today-layout"><section class="feature"><div class="feature-top"><span>Today’s word</span><span class="tag">${escape(word.part || 'Your word')}</span></div><h1>${escape(word.word)}</h1><div class="pronunciation">${escape(word.phonetic)} ${sound(word)}</div><p class="meaning">${escape(word.definition)}</p><button class="button sun" data-mode="flash">Practice this word <span aria-hidden="true">→</span></button></section><section class="daily"><p class="kicker">Daily goal</p><div class="daily-count"><strong>${Math.min(done, 5)}</strong><span>of 5 reviews</span></div><div class="stitches" role="img" aria-label="${Math.min(done, 5)} of 5 reviews done">${stitches}</div><p>${done >= 5 ? 'Goal complete. Every extra review is a bonus.' : `${due} ${due === 1 ? 'word is' : 'words are'} ready for review.`}</p><button class="button dark" id="daily-review">${due ? 'Start daily review' : 'Practice any words'}</button></section></div>`
+    ? `<div class="today-layout"><section class="feature"><div class="feature-top"><span>Today’s word</span><span class="tag">${escape(word.part || 'Your word')}</span></div><h1>${escape(word.word)}</h1><div class="pronunciation">${escape(word.phonetic)} ${sound(word)}</div><p class="meaning">${escape(word.definition)}</p><button class="button sun" data-mode="flash">Practice this word <span aria-hidden="true">→</span></button></section><section class="daily"><p class="kicker">Daily goal</p><div class="daily-count"><strong>${Math.min(done, goal)}</strong><span>of ${goal} reviews</span></div><div class="stitches" role="img" aria-label="${Math.min(done, goal)} of ${goal} reviews done">${stitches}</div><p>${done >= goal ? 'Goal complete. Every extra review is a bonus.' : `${due} ${due === 1 ? 'word is' : 'words are'} ready for review.`}</p><button class="button dark" id="daily-review">${due ? 'Start daily review' : 'Practice any words'}</button></section></div>`
     : `<h1 class="page-title">Make words yours.</h1>${empty('Your vocabulary starts here.', 'Add your first word and give it a place to grow.')}`;
   const recent = [...data.words]
     .sort((a, b) => b.added - a.added)
@@ -194,6 +212,39 @@ function renderStudio() {
   return (
     heading('Practice.', 'Recognize it. Recall it. Use it. Find what helps the word stick.') +
     `<div class="practice-tools"><label for="practice-scope">Practice</label><select id="practice-scope"><option value="all">All my words</option><option value="due">Words due for review</option></select></div>${modes()}<div class="section-heading"><h2>Find new words</h2></div><div class="discover-grid"><section class="extract-panel"><h3>Discover words by topic</h3><p>Enter a topic and explore related words. Choose any you like and Wordloom will look up the meanings.</p><label for="discover-topic">Topic or idea</label><input id="discover-topic" maxlength="80" placeholder="e.g. confidence, nature, emotions"><button class="button secondary" id="discover-words">Find words</button><div class="chips" id="discovered"></div><button class="button primary" id="add-discovered" hidden>Look up selected words</button></section><section class="extract-panel"><h3>Found words in something you’re reading?</h3><p>Paste a paragraph and choose the words you want to collect. Selected words go to the dictionary when you add them.</p><label for="reading-text">Your text</label><textarea id="reading-text" rows="4" maxlength="10000" placeholder="Paste a paragraph here…"></textarea><button class="button secondary" id="extract-words">Choose words from text</button><div class="chips" id="extracted"></div><button class="button primary" id="add-extracted" hidden>Add selected words</button></section></div>`
+  );
+}
+function dayStreak() {
+  const days = new Set(data.history.map(h => todayKey(h.at)));
+  let streak = 0,
+    day = Date.now();
+  // A streak still counts if today has no reviews yet but yesterday did.
+  if (!days.has(todayKey(day))) day -= DAY;
+  while (days.has(todayKey(day))) {
+    streak++;
+    day -= DAY;
+  }
+  return streak;
+}
+function renderProfile() {
+  const tabs = [
+    ['profile', 'Profile'],
+    ['settings', 'Settings'],
+    ['data', 'Your data'],
+    ['security', 'Security'],
+  ];
+  const { dailyGoal, autoPlay } = settings();
+  const panel =
+    profileTab === 'settings'
+      ? `<section class="profile-section"><h2>Practice</h2><form id="settings-form" class="profile-form"><label for="setting-goal">Daily goal</label><select id="setting-goal">${DAILY_GOALS.map(g => `<option value="${g}" ${g === dailyGoal ? 'selected' : ''}>${g} reviews a day</option>`).join('')}</select><label class="profile-check"><input type="checkbox" id="setting-autoplay" ${autoPlay ? 'checked' : ''}> Say words out loud when they show up in practice</label><button class="button primary compact">Save settings</button></form></section>`
+      : account.profileTab(profileTab, {
+          words: data.words.length,
+          reviews: data.history.length,
+          streak: dayStreak(),
+        });
+  return (
+    heading('Your account.', 'Manage your profile, settings and data.') +
+    `<div class="profile-layout"><nav class="profile-tabs" aria-label="Account sections">${tabs.map(([id, label]) => `<button type="button" class="profile-tab ${id === profileTab ? 'active' : ''}" data-profile-tab="${id}" ${id === profileTab ? 'aria-current="page"' : ''}>${label}</button>`).join('')}</nav><div class="profile-panel"><p id="profile-status" role="status" aria-live="polite"></p>${panel}</div></div>`
   );
 }
 function renderProgress() {
@@ -267,7 +318,7 @@ function renderSession() {
     (s.mode === 'cloze' && s.answered);
   if (wordVisible && s.spokenIndex !== s.index) {
     s.spokenIndex = s.index;
-    setTimeout(() => pronounce(w, true), 0);
+    if (settings().autoPlay) setTimeout(() => pronounce(w, true), 0);
   }
   let content = '';
   if (s.mode === 'flash')
@@ -330,6 +381,27 @@ function go(nextView) {
 }
 function bindView() {
   document.querySelectorAll('[data-view]').forEach(b => (b.onclick = () => go(b.dataset.view)));
+  if (view === 'profile' && !session) {
+    document.querySelectorAll('[data-profile-tab]').forEach(
+      b =>
+        (b.onclick = () => {
+          profileTab = b.dataset.profileTab;
+          render();
+        }),
+    );
+    if ($('#settings-form'))
+      $('#settings-form').onsubmit = e => {
+        e.preventDefault();
+        data.settings = {
+          dailyGoal: Number($('#setting-goal').value),
+          autoPlay: $('#setting-autoplay').checked,
+        };
+        save();
+        render();
+        toast('Settings saved.');
+      };
+    account.bindProfile(profileTab, render);
+  }
   document.querySelectorAll('[data-add]').forEach(b => (b.onclick = openAdd));
   document.querySelectorAll('[data-sound]').forEach(
     b =>
@@ -831,7 +903,7 @@ $('#import').onchange = async e => {
 };
 window.addEventListener('hashchange', () => {
   const hash = location.hash.slice(1);
-  if (['today', 'collection', 'practice', 'progress'].includes(hash) && hash !== view) {
+  if (VIEWS.includes(hash) && hash !== view) {
     session = null;
     resetCollectionState(hash);
     view = hash;
@@ -866,8 +938,15 @@ account = setupAccounts({
     render();
   },
   toast,
+  openProfile: () => {
+    profileTab = 'profile';
+    go('profile');
+  },
+  leaveProfile: () => go('today'),
 });
-void account.initialize();
+void account.initialize().then(() => {
+  if (startedOnProfile && account.user) go('profile');
+});
 fetch('./api/config', { signal: AbortSignal.timeout(3000) })
   .then(r => (r.ok ? r.json() : null))
   .then(config => {
