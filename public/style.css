@@ -927,6 +927,16 @@ select:focus {
   .story-loading { animation: none; }
 }
 
+.spelling {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
 .optional {
   color: var(--muted);
   font-weight: 400;

@@ -209,6 +209,11 @@ function renderToday() {
     .join('');
   return `${starterNote}${hero}<div class="section-heading"><h2>Ways to remember</h2><button data-view="practice">All practice</button></div>${modes()}<div class="section-heading"><h2>Latest words</h2><button data-view="collection">See all ${data.words.length}</button></div><div class="recent-list">${recent}</div>`;
 }
+// Search only covers saved words, so a miss offers to look the word up instead.
+function searchMiss(query) {
+  const word = /^[a-z][a-z '-]{0,79}$/i.test(query);
+  return `<div class="empty"><div class="weave weave-short" aria-hidden="true"></div><h2>“${escape(query)}” isn’t in your words${tagFilter ? ' in this list' : ''}.</h2><p>${word ? 'Search only looks through words you’ve saved. Look it up to add it.' : 'Search only looks through words and meanings you’ve saved.'}</p>${word ? `<button class="button primary" data-lookup="${escape(query)}">Look up “${escape(query)}”</button>` : ''}</div>`;
+}
 function renderCollection() {
   if (tagFilter && !allTags().includes(tagFilter)) tagFilter = '';
   let words = data.words.filter(
@@ -232,7 +237,7 @@ function renderCollection() {
       'Your words.',
       `${data.words.length} words collected. Each one is a new way to express yourself.`,
     ) +
-    `<div class="toolbar"><input class="search" id="search" type="search" placeholder="Find a word or meaning" aria-label="Search words" value="${escape(filter)}"><select id="sort" aria-label="Sort words"><option value="recent" ${sort === 'recent' ? 'selected' : ''}>Recently added</option><option value="az" ${sort === 'az' ? 'selected' : ''}>Alphabetical</option><option value="due" ${sort === 'due' ? 'selected' : ''}>Next review</option></select></div>${tagRow}<div class="collection-grid">${words.map(w => `<article class="word-card"><div class="word-card-top"><h3>${escape(w.word)}</h3>${sound(w)}</div><div class="pronunciation">${escape(w.phonetic)} ${escape(w.part)}</div><p>${escape(w.definition)}</p>${w.example ? `<div class="example">${escape(w.example)}</div>` : ''}${foundIn(w)}${tagChips(w)}<div class="source-note">${source(w)}</div>${pendingDelete === w.id ? `<div class="word-card-bottom confirm-remove" role="group" aria-label="Confirm removing ${escape(w.word)}"><span>Remove this word?</span><button class="button danger compact" data-confirm-delete="${escape(w.id)}">Remove</button><button class="button quiet compact" data-cancel-delete>Keep</button></div>` : `<div class="word-card-bottom"><span>${isDue(w) ? 'Ready for review' : `Review ${new Date(w.due).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`}</span><button class="delete-word" data-details="${escape(w.id)}">More</button><button class="delete-word" data-edit="${escape(w.id)}">Edit</button><button class="delete-word" data-delete="${escape(w.id)}">Remove</button></div>`}</article>`).join('')}</div>${!words.length ? empty(data.words.length ? 'No words match that search.' : 'An empty page. A fresh start.', data.words.length ? 'Try another word, meaning or list.' : 'Add a word you’ve always wanted to use.', !data.words.length) : ''}`
+    `<div class="toolbar"><input class="search" id="search" type="search" placeholder="Find a word or meaning" aria-label="Search words" value="${escape(filter)}"><select id="sort" aria-label="Sort words"><option value="recent" ${sort === 'recent' ? 'selected' : ''}>Recently added</option><option value="az" ${sort === 'az' ? 'selected' : ''}>Alphabetical</option><option value="due" ${sort === 'due' ? 'selected' : ''}>Next review</option></select></div>${tagRow}<div class="collection-grid">${words.map(w => `<article class="word-card"><div class="word-card-top"><h3>${escape(w.word)}</h3>${sound(w)}</div><div class="pronunciation">${escape(w.phonetic)} ${escape(w.part)}</div><p>${escape(w.definition)}</p>${w.example ? `<div class="example">${escape(w.example)}</div>` : ''}${foundIn(w)}${tagChips(w)}<div class="source-note">${source(w)}</div>${pendingDelete === w.id ? `<div class="word-card-bottom confirm-remove" role="group" aria-label="Confirm removing ${escape(w.word)}"><span>Remove this word?</span><button class="button danger compact" data-confirm-delete="${escape(w.id)}">Remove</button><button class="button quiet compact" data-cancel-delete>Keep</button></div>` : `<div class="word-card-bottom"><span>${isDue(w) ? 'Ready for review' : `Review ${new Date(w.due).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`}</span><button class="delete-word" data-details="${escape(w.id)}">More</button><button class="delete-word" data-edit="${escape(w.id)}">Edit</button><button class="delete-word" data-delete="${escape(w.id)}">Remove</button></div>`}</article>`).join('')}</div>${!words.length ? (filter.trim() ? searchMiss(filter.trim()) : empty(data.words.length ? 'Nothing in this list yet.' : 'An empty page. A fresh start.', data.words.length ? 'Try another list.' : 'Add a word you’ve always wanted to use.', !data.words.length)) : ''}`
   );
 }
 function renderStudio() {
@@ -532,6 +537,13 @@ function bindView() {
     account.bindProfile(profileTab, render);
   }
   document.querySelectorAll('[data-add]').forEach(b => (b.onclick = openAdd));
+  document.querySelectorAll('[data-lookup]').forEach(
+    b =>
+      (b.onclick = () => {
+        openAdd();
+        if ($('#add-dialog').open) $('#new-words').value = normalizeWord(b.dataset.lookup);
+      }),
+  );
   document.querySelectorAll('[data-sound]').forEach(
     b =>
       (b.onclick = () => {
@@ -951,6 +963,7 @@ $('#add-form').onsubmit = async e => {
     $('#new-words').value = failed.join(', ');
     $('#add-status').textContent =
       `${added.length ? `Added ${added.length} words. ` : ''}Couldn’t look up: ${failed.join(', ')}. Check spelling, try again, or enter your own meaning.${alreadyNote ? ` ${alreadyNote}` : ''}`;
+    if (!custom) void suggestSpelling(failed);
   } else {
     $('#add-dialog').close();
     $('#add-form').reset();
@@ -1031,6 +1044,39 @@ function showDetails(id) {
   loadDetails(w.word).then(details => {
     if (d.open) d.innerHTML = draw(details);
   });
+}
+// After a failed lookup, offer close spellings from Datamuse. Tapping one swaps it into the box.
+async function suggestSpelling(failed) {
+  try {
+    const lists = await Promise.all(
+      failed.slice(0, 3).map(async word => {
+        const r = await fetch(`https://api.datamuse.com/sug?s=${encodeURIComponent(word)}&max=4`, {
+          signal: AbortSignal.timeout(8000),
+        });
+        const items = r.ok ? await r.json() : [];
+        return [word, items.map(x => x.word).filter(s => s !== word && /^[a-z][a-z '-]{0,79}$/i.test(s)).slice(0, 3)];
+      }),
+    );
+    const found = lists.filter(([, options]) => options.length);
+    if (!found.length || !$('#add-dialog').open) return;
+    const box = document.createElement('div');
+    box.className = 'spelling';
+    box.innerHTML = found
+      .map(
+        ([word, options]) =>
+          `<span>Did you mean</span>${options.map(s => `<button type="button" class="chip" data-from="${escape(word)}" data-to="${escape(s)}">${escape(s)}</button>`).join('')}`,
+      )
+      .join('<br>');
+    $('#add-status').append(box);
+    box.onclick = e => {
+      const chip = e.target.closest('[data-to]');
+      if (!chip) return;
+      const list = $('#new-words').value.split(/[,;\n]+/).map(normalizeWord).filter(Boolean);
+      $('#new-words').value = list.map(w => (w === chip.dataset.from ? chip.dataset.to : w)).join(', ');
+      box.remove();
+      $('#add-status').textContent = 'Spelling fixed. Tap “Add to my words” to look it up.';
+    };
+  } catch {}
 }
 function editWord(id) {
   const w = data.words.find(w => w.id === id);
