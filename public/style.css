@@ -262,6 +262,11 @@ main {
 }
 
 /* Buttons */
+/* Elements marked hidden stay hidden, even when a class gives them a display. */
+[hidden] {
+  display: none !important;
+}
+
 .button {
   display: inline-flex;
   align-items: center;
@@ -925,6 +930,11 @@ select:focus {
 
 @media (prefers-reduced-motion: reduce) {
   .story-loading { animation: none; }
+}
+
+.extract-note {
+  flex-basis: 100%;
+  margin: 4px 0 0;
 }
 
 .spelling {

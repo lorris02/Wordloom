@@ -53,6 +53,8 @@ let session = null,
   pendingDelete = null,
   tagFilter = '',
   profileTab = 'profile';
+// Everyday words the text picker skips, so the choices are words worth learning.
+const COMMON_WORDS = new Set('able about after again all also always and any anything are back bad because been being big both boy but came can case come could day days did down each even every everything feel felt few find first for from gave get girl give goes going good got great had hand has have her here him his home how into its just keep kept knew know last left let life like little long look made make man many may maybe men more most much must need never new next not nothing now off often old one only other our out over own part people place point put really right said same say see seem she should some someone something still such take tell than that the their them then there these they thing things think this those time told too took two under until upon use very want was way ways week well went were what when where which while who why will with work world would year years yes yet you your'.split(' '));
 const allTags = () => [...new Set(data.words.flatMap(w => w.tags || []))].sort();
 function foundIn(w) {
   if (w.context)
@@ -704,18 +706,18 @@ function bindView() {
     };
   if ($('#extract-words'))
     $('#extract-words').onclick = () => {
-      const tokens = [
+      const all = [
         ...new Set(
           $('#reading-text')
             .value.toLowerCase()
             .match(/[a-z]+(?:[-'][a-z]+)*/g) || [],
         ),
-      ]
-        .filter(w => w.length > 2 && !data.words.some(a => a.word === w))
-        .slice(0, 100);
-      $('#extracted').innerHTML = tokens
-        .map(w => `<button type="button" class="chip" data-token="${escape(w)}">${escape(w)}</button>`)
-        .join('');
+      ].filter(w => w.length > 2 && !COMMON_WORDS.has(w));
+      const saved = all.filter(w => data.words.some(a => normalizeWord(a.word) === w));
+      const tokens = all.filter(w => !saved.includes(w)).slice(0, 100);
+      $('#extracted').innerHTML =
+        tokens.map(w => `<button type="button" class="chip" data-token="${escape(w)}">${escape(w)}</button>`).join('') +
+        (saved.length ? `<p class="hint extract-note">Already in your words: ${saved.map(escape).join(', ')}.</p>` : '');
       $('#add-extracted').hidden = !tokens.length;
       document.querySelectorAll('[data-token]').forEach(
         b =>
@@ -730,7 +732,8 @@ function bindView() {
             b.classList.toggle('selected');
           }),
       );
-      if (!tokens.length) toast('No new words found. Try pasting a longer paragraph.');
+      if (!tokens.length)
+        toast(saved.length ? 'Every word worth learning here is already in your collection.' : 'No new words found. Try pasting a longer paragraph.');
     };
   if ($('#add-extracted'))
     $('#add-extracted').onclick = () => {
