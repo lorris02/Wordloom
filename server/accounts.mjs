@@ -1,4 +1,4 @@
-import { validWord, safeWord } from '../public/learning.js';
+import { validWord, safeWord, MODES } from '../public/learning.js';
 
 const SESSION = '__Host-wordloom-session';
 const SESSION_SECONDS = 60 * 60 * 24 * 14;
@@ -72,16 +72,19 @@ async function freeUsername(db, email) {
 }
 const htmlText = value =>
   String(value).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-function emailPage(heading, text, button, link) {
-  const [h, t, b, l] = [heading, text, button, link].map(htmlText);
+function emailPage(heading, text, button, link, footer = 'If you did not ask for this, you can ignore this email.') {
+  const [h, t, b, l, f] = [heading, text, button, link, footer].map(htmlText);
   return `<div style="font-family:Georgia,serif;max-width:480px;margin:auto;padding:24px;color:#1f2a24;background:#fbf7ef">
 <p style="font-size:20px;margin:0 0 16px;color:#2f5d50">wordloom</p><h1 style="font-size:24px;margin:0 0 12px">${h}</h1>
 <p style="font-family:Arial,sans-serif;line-height:1.5;margin:0 0 20px">${t}</p>
 <p><a href="${l}" style="font-family:Arial,sans-serif;background:#2f5d50;color:#fff;padding:12px 18px;border-radius:999px;text-decoration:none;display:inline-block">${b}</a></p>
 <p style="font-family:Arial,sans-serif;font-size:13px;color:#5d6862;line-height:1.5">If the button does not work, open this link:<br>${l}</p>
-<p style="font-family:Arial,sans-serif;font-size:13px;color:#5d6862">If you did not ask for this, you can ignore this email.</p></div>`;
+<p style="font-family:Arial,sans-serif;font-size:13px;color:#5d6862">${f}</p></div>`;
 }
-async function sendEmail(env, email, subject, heading, text, button, link) {
+async function sendEmail(env, email, subject, heading, text, button, link, unsubscribe = '') {
+  const footer = unsubscribe
+    ? `You get this because daily reminders are on. Turn them off: ${unsubscribe}`
+    : 'If you did not ask for this, you can ignore this email.';
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
@@ -89,8 +92,11 @@ async function sendEmail(env, email, subject, heading, text, button, link) {
       from: env.EMAIL_FROM,
       to: [email],
       subject,
-      text: `${heading}\n\n${text}\n\n${button}: ${link}\n\nIf you did not ask for this, you can ignore this email.`,
-      html: emailPage(heading, text, button, link),
+      text: `${heading}\n\n${text}\n\n${button}: ${link}\n\n${footer}`,
+      html: emailPage(heading, text, button, link, footer),
+      ...(unsubscribe
+        ? { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }
+        : {}),
     }),
     signal: AbortSignal.timeout(10000),
   });
@@ -117,6 +123,60 @@ async function sendConfirmation(db, env, origin, user) {
     console.error('Confirmation email failed:', error.message);
     return false;
   }
+}
+// A signed link lets people turn reminders off from the email without signing in.
+async function reminderToken(env, userId) {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(`${env.PASSWORD_PEPPER || ''}\0reminders`),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  return encode(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(userId))));
+}
+// Emails everyone with reminders on who has words due, at most once per day (UTC).
+export async function sendReminders(env, now = Date.now()) {
+  const db = env.DB;
+  if (!db || !emailReady(env) || !env.APP_ORIGIN) return { sent: 0 };
+  const today = new Date(now).toISOString().slice(0, 10);
+  const { results } = await db
+    .prepare(
+      `SELECT users.id,users.email,users.display_name,collections.data FROM users JOIN collections ON collections.user_id=users.id
+       WHERE users.reminders=1 AND users.email_verified=1 AND users.email IS NOT NULL AND (users.reminded_on IS NULL OR users.reminded_on<>?)`,
+    )
+    .bind(today)
+    .all();
+  let sent = 0;
+  for (const row of results.slice(0, 500)) {
+    // Marked first, so a failed send is never retried into several emails on the same day.
+    await db.prepare('UPDATE users SET reminded_on=? WHERE id=?').bind(today, row.id).run();
+    let words = [];
+    try {
+      words = JSON.parse(row.data).words || [];
+    } catch {}
+    const due = words.filter(w => w && Number(w.due) <= now).sort((a, b) => a.due - b.due);
+    if (!due.length) continue;
+    const word = due[0],
+      count = due.length,
+      off = `${env.APP_ORIGIN}/api/account/reminders/off?u=${encodeURIComponent(row.id)}&t=${await reminderToken(env, row.id)}`;
+    try {
+      await sendEmail(
+        env,
+        row.email,
+        `${count} ${count === 1 ? 'word is' : 'words are'} ready for review`,
+        `Hi ${row.display_name}, time for a quick review`,
+        `You have ${count} ${count === 1 ? 'word' : 'words'} ready today. Start with “${String(word.word).slice(0, 80)}”: ${String(word.definition).slice(0, 200)}`,
+        'Start reviewing',
+        `${env.APP_ORIGIN}/#today`,
+        off,
+      );
+      sent++;
+    } catch (error) {
+      console.error('Reminder email failed:', error.message);
+    }
+  }
+  return { sent };
 }
 function sameHash(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
@@ -146,6 +206,7 @@ const publicUser = row => ({
   email: row.email || null,
   emailConfirmed: Boolean(row.email_verified ?? 1),
   createdAt: row.created_at ?? null,
+  reminders: Boolean(row.reminders),
 });
 
 export async function readJSON(request, max = 262144) {
@@ -202,7 +263,7 @@ export function cleanCollection(value) {
       typeof h.word !== 'string' ||
       h.word.length > 80 ||
       !['again', 'hard', 'good', 'easy'].includes(h.rating) ||
-      !['flash', 'quiz', 'sentence', 'cloze'].includes(h.mode)
+      !MODES.includes(h.mode)
     )
       throw new ApiError(400, 'Invalid review history.');
     return { at: h.at, word: h.word, rating: h.rating, mode: h.mode };
@@ -267,6 +328,8 @@ export async function accountAPI(request, env) {
     '/api/account/password/change': 'POST',
     '/api/account/delete': 'POST',
     '/api/account/logout': 'POST',
+    '/api/account/reminders': 'POST',
+    '/api/account/reminders/off': 'GET, POST',
     '/api/collection': 'GET, PUT',
   };
   if (!methods[path]) return json({ error: 'API route not found.' }, 404);
@@ -281,6 +344,20 @@ export async function accountAPI(request, env) {
   const origin = env.APP_ORIGIN;
   if (!origin || new URL(request.url).origin !== origin)
     throw new ApiError(403, 'Use the Wordloom app to access your account.');
+  // Opened from the link in a reminder email, or sent by an email app's one-click unsubscribe.
+  if (path === '/api/account/reminders/off') {
+    const params = new URL(request.url).searchParams,
+      id = params.get('u') || '';
+    const valid = /^[0-9a-f-]{36}$/i.test(id) && sameHash(params.get('t') || '', await reminderToken(env, id));
+    if (valid) await db.prepare('UPDATE users SET reminders=0 WHERE id=?').bind(id).run();
+    const message = valid
+      ? 'Reminder emails are off. You can turn them back on in Wordloom settings.'
+      : 'This link is not valid. You can turn reminders off in Wordloom settings.';
+    return new Response(
+      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wordloom reminders</title><body style="font-family:Arial,sans-serif;max-width:480px;margin:48px auto;padding:0 20px;color:#16251f;background:#f4eee0"><h1 style="font-family:Georgia,serif">${valid ? 'You’re unsubscribed.' : 'Link not valid.'}</h1><p>${message}</p><p><a href="${origin}/" style="color:#10392c">Open Wordloom</a></p></body>`,
+      { status: valid ? 200 : 400, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } },
+    );
+  }
   if (request.method !== 'GET' && request.headers.get('Origin') !== origin)
     throw new ApiError(403, 'This request must come from Wordloom.');
   const ip = await digest(request.headers.get('X-Client-IP') || 'local');
@@ -319,6 +396,14 @@ export async function accountAPI(request, env) {
   }
   await limit(db, 'auth:' + ip, 40, 600000);
   const body = await readJSON(request);
+  if (path === '/api/account/reminders') {
+    const account = await requireUser(request, db);
+    if (typeof body.on !== 'boolean') throw new ApiError(400, 'Choose whether reminders are on.');
+    if (body.on && !emailReady(env)) throw new ApiError(503, 'Reminder emails aren’t set up on this server yet.');
+    if (body.on && !account.email_verified) throw new ApiError(400, 'Confirm your email first to get reminders.');
+    await db.prepare('UPDATE users SET reminders=? WHERE id=?').bind(body.on ? 1 : 0, account.id).run();
+    return json({ user: publicUser({ ...account, reminders: body.on ? 1 : 0 }) });
+  }
   if (path === '/api/account/profile') {
     const account = await requireUser(request, db);
     const name = typeof body.name === 'string' ? body.name.trim() : '';

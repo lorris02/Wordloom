@@ -1,4 +1,4 @@
-import { validWord, safeWord, normalizeWord } from './learning.js';
+import { validWord, safeWord, normalizeWord, MODES } from './learning.js';
 
 const $ = s => document.querySelector(s);
 const escape = value =>
@@ -159,7 +159,6 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
   const cloud = new CloudCollection({
     onStatus: message => {
       $('#sync-status').textContent = message;
-      $('#storage-note').textContent = message;
     },
     onConflict: () => toast('Your words changed elsewhere. Open Account to choose which version to keep.'),
   });
@@ -167,9 +166,6 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
     $('#account-open').textContent = user ? user.name : 'Sign in';
     $('#account-open').setAttribute('aria-label', user ? 'Open account' : 'Sign in');
     $('#sync-status').hidden = !user;
-    $('#storage-note').textContent = user
-      ? $('#sync-status').textContent
-      : 'Guest mode: try it with up to 5 words. Sign in to save more.';
   }
   function open(next = 'login') {
     mode = next;
@@ -281,7 +277,7 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
         typeof h.word === 'string' &&
         h.word.length <= 80 &&
         ['again', 'hard', 'good', 'easy'].includes(h.rating) &&
-        ['flash', 'quiz', 'sentence', 'cloze'].includes(h.mode)
+        MODES.includes(h.mode)
       ) {
         const key = JSON.stringify([h.at, h.word, h.rating, h.mode]);
         if (!reviews.has(key)) {
@@ -411,7 +407,7 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
         ? `<div class="notice"><p>Another device saved a different version. Export a backup before replacing either version.</p><button class="button secondary compact" id="profile-use-cloud">Use cloud version</button> <button class="button secondary compact" id="profile-use-local">Keep this device’s version</button></div>`
         : '') +
       `<button class="button secondary compact" id="profile-sync">Save now</button></section>` +
-      `<section class="profile-section"><h2>Your words</h2><div class="profile-actions"><button class="button secondary compact" id="profile-export">Export my words</button><button class="button secondary compact" id="profile-import">Import a backup</button></div></section>`,
+      `<section class="profile-section"><h2>Your words</h2><div class="profile-actions"><button class="button secondary compact" id="profile-export">Export my words</button></div><p class="hint">Download your words as a spreadsheet or a text file.</p></section>`,
     security: () =>
       `<section class="profile-section"><h2>Change password</h2><form id="profile-password-form" class="profile-form"><label for="profile-current">Current password</label><input id="profile-current" type="password" autocomplete="current-password" maxlength="128" required><label for="profile-new">New password</label><input id="profile-new" type="password" autocomplete="new-password" minlength="8" maxlength="128" required><label for="profile-repeat">Repeat new password</label><input id="profile-repeat" type="password" autocomplete="new-password" minlength="8" maxlength="128" required><p class="hint">At least 8 characters. Your other devices will be signed out.</p><button class="button primary compact">Update password</button></form></section>` +
       `<section class="profile-section"><h2>Sign out</h2><p class="profile-muted">Your words stay saved to your account.</p><button class="button secondary compact" id="profile-logout">Sign out</button></section>` +
@@ -469,8 +465,7 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
     );
     on('#profile-use-cloud', 'onclick', () => runOnPage(async () => loadData(await cloud.resolve(false))));
     on('#profile-use-local', 'onclick', () => runOnPage(async () => loadData(await cloud.resolve(true))));
-    on('#profile-export', 'onclick', () => $('#export').click());
-    on('#profile-import', 'onclick', () => $('#import-backup').click());
+    on('#profile-export', 'onclick', () => $('#export-dialog').showModal());
     submit('#profile-password-form', async status => {
       if ($('#profile-new').value !== $('#profile-repeat').value)
         throw Error('The new passwords don’t match.');
@@ -516,6 +511,13 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
       return user;
     },
     save: data => cloud.save(data),
+    get emailAvailable() {
+      return resetAvailable;
+    },
+    async setReminders(on) {
+      const result = await api('account/reminders', { on });
+      user = result.user;
+    },
     openSignIn: (next, note) => {
       open(next);
       if (note) {

@@ -16,8 +16,15 @@ Wordloom lets you save the words you don't know, practice them until they stick,
 - **Find related words:** explore a topic and discover new words around it
 - **See your progress:** what's due for review, your activity, and the words you keep getting wrong
 - **Try it first:** guests can add up to 5 words and use every feature, then sign up to keep going
-- **Back up your words:** export and import your collection as a JSON file
+- **Remember where you found it:** save the sentence and the book, article or link a word came from
+- **Group words into lists:** tag words like "work" or "exam prep" and practice one list at a time
+- **Dig deeper:** see similar words, opposites, common pairings and where a word comes from
+- **Read it in a story:** get a short AI story that uses your words, then answer questions about it
 - **Get AI feedback:** write a sentence with a new word and see if you used it right
+- **Practice calendar:** see every day you practiced over the last 20 weeks
+- **Daily reminders:** an optional email on days you have words due
+- **Install it:** add Wordloom to your home screen, and share words to it from other apps
+- **Export your words:** download them as a spreadsheet or a text file
 
 ## Tech Stack
 
@@ -97,7 +104,8 @@ Accounts use a name, email, and password. New accounts confirm their email with 
 | Service | Environment variables | Purpose |
 |---|---|---|
 | Email | `RESEND_API_KEY`, `EMAIL_FROM` | Deliver confirmation and password-reset emails through [Resend](https://resend.com) |
-| AI feedback | `OPENAI_API_KEY`, optional `OPENAI_MODEL` | Provide feedback on learner-written sentences |
+| AI feedback and stories | `OPENAI_API_KEY`, optional `OPENAI_MODEL` | Feedback on learner-written sentences, and short stories that use a learner's words |
+| Daily reminders | `CRON_SECRET` (plus email) | Lets a daily job call `POST /api/cron/reminders` with `Authorization: Bearer <CRON_SECRET>`. While awake, the server also checks hourly from 13:00 UTC |
 
 The default AI model is `gpt-4.1-mini`. Before sending a request, the interface asks permission to share the word, definition, and sentence with OpenAI. Feedback can be incorrect and should be reviewed. Configure an API spending limit before enabling this publicly.
 

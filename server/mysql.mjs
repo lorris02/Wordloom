@@ -185,6 +185,8 @@ export class MySQLD1 {
         ['users', 'phone', 'VARCHAR(16) NULL UNIQUE'],
         // Existing accounts count as confirmed; sign-up stores 0 for new ones.
         ['users', 'email_verified', 'TINYINT NOT NULL DEFAULT 1'],
+        ['users', 'reminders', 'TINYINT NOT NULL DEFAULT 0'],
+        ['users', 'reminded_on', 'VARCHAR(10) NULL'],
       ]) {
         const [rows] = await conn.query(`SHOW COLUMNS FROM ${table} LIKE ?`, [column]);
         if (!rows.length) await conn.query(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);

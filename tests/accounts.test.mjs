@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { accountAPI, ApiError, json } from '../server/accounts.mjs';
+import { accountAPI, ApiError, json, sendReminders } from '../server/accounts.mjs';
 const sampleWord = {
   id: 'lucid',
   word: 'lucid',
@@ -20,7 +20,7 @@ const sampleWord = {
 };
 
 const origin = 'https://wordloom.example';
-const migrations = ['0001_accounts.sql', '0002_password_accounts.sql', '0003_contact_password_reset.sql', '0004_email_confirmation.sql'];
+const migrations = ['0001_accounts.sql', '0002_password_accounts.sql', '0003_contact_password_reset.sql', '0004_email_confirmation.sql', '0005_reminders.sql'];
 function database(files = migrations) {
   const sqlite = new DatabaseSync(':memory:');
   for (const file of files)
@@ -443,4 +443,58 @@ test('collection settings are kept, cleaned and default when missing', async t =
   assert.deepEqual((await f.call('collection')).value.data.settings, { dailyGoal: 10, autoPlay: true });
   await f.call('collection', { data: { words, history: [], settings: { dailyGoal: 999 } }, revision: 1 }, 'PUT');
   assert.deepEqual((await f.call('collection')).value.data.settings, { dailyGoal: 5, autoPlay: true });
+});
+
+test('reminder emails go once a day to people who turned them on and have words due', async t => {
+  const f = fixture(t);
+  await signup(f, 'reminded');
+  const user = f.sqlite.prepare("SELECT id FROM users WHERE email='reminded@example.com'").get();
+  const on = await f.call('account/reminders', { on: true });
+  assert.equal(on.value.user.reminders, true);
+  const { value } = await f.call('collection');
+  const word = { ...sampleWord, due: 1000 };
+  await f.call('collection', { data: { words: [word], history: [] }, revision: value.revision }, 'PUT');
+  f.jar.clear();
+  await signup(f, 'quiet');
+  const env = {
+    DB: f.db,
+    APP_ORIGIN: origin,
+    PASSWORD_PEPPER: pepper,
+    RESEND_API_KEY: 'test-key',
+    EMAIL_FROM: 'Wordloom <no-reply@example.com>',
+  };
+  const day = Date.parse('2026-12-04T14:00:00Z');
+  assert.deepEqual(await sendReminders(env, day), { sent: 1 });
+  const email = f.mailTo('reminded@example.com');
+  assert.match(email.subject, /1 word is ready/);
+  assert.match(email.text, /lucid/);
+  assert.equal(f.mailTo('quiet@example.com')?.subject?.includes('ready') ?? false, false);
+  assert.deepEqual(await sendReminders(env, day + 3600000), { sent: 0 });
+  // The link in the email turns reminders off without signing in; a changed link does not.
+  const off = email.text.match(/Turn them off: (\S+)/)[1];
+  assert.ok(off.includes(encodeURIComponent(user.id)));
+  const bad = await accountAPI(new Request(off.replace(/t=./, 't=x')), env);
+  assert.equal(bad.status, 400);
+  const good = await accountAPI(new Request(off), env);
+  assert.equal(good.status, 200);
+  assert.equal(f.sqlite.prepare('SELECT reminders FROM users WHERE id=?').get(user.id).reminders, 0);
+  assert.deepEqual(await sendReminders(env, day + 86400000), { sent: 0 });
+});
+test('reminders need a confirmed email and a mail service', async t => {
+  const f = fixture(t, { emailSetUp: false });
+  await f.call('account/password/register', { name: 'nomail', email: 'nomail@example.com', password });
+  const result = await f.call('account/reminders', { on: true });
+  assert.equal(result.response.status, 503);
+});
+test('words keep their sentence, source and lists through a save', async t => {
+  const f = fixture(t);
+  await signup(f, 'context');
+  const { value } = await f.call('collection');
+  const word = { ...sampleWord, context: 'Her lucid answer settled it.', foundIn: 'A podcast', tags: ['Work', 'work', 'exam prep'] };
+  await f.call('collection', { data: { words: [word], history: [{ at: 1, word: 'lucid', rating: 'good', mode: 'story' }] }, revision: value.revision }, 'PUT');
+  const saved = (await f.call('collection')).value.data;
+  assert.equal(saved.words[0].context, 'Her lucid answer settled it.');
+  assert.equal(saved.words[0].foundIn, 'A podcast');
+  assert.deepEqual(saved.words[0].tags, ['work', 'exam prep']);
+  assert.equal(saved.history[0].mode, 'story');
 });

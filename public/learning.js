@@ -56,7 +56,24 @@ export function safeWord(w) {
     due: w.due,
     added: Number(w.added) || Date.now(),
     lastReviewed: Number(w.lastReviewed) || 0,
+    context: typeof w.context === 'string' ? w.context.slice(0, 500) : '',
+    foundIn: typeof w.foundIn === 'string' ? w.foundIn.slice(0, 120) : '',
+    tags: cleanTags(w.tags),
   };
+}
+export const MODES = ['flash', 'quiz', 'sentence', 'cloze', 'story'];
+// Lists are short lowercase labels like "work" or "ielts"; a word can be in up to 5.
+export function cleanTag(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9 -]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 24);
+}
+export function cleanTags(value) {
+  const list = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [];
+  return [...new Set(list.map(cleanTag).filter(Boolean))].slice(0, 5);
 }
 export function shuffled(items) {
   const a = [...items];

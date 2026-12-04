@@ -10,6 +10,8 @@
     />
     <title>Wordloom — make words yours</title>
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <link rel="preload" href="./fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="./style.css" />
   </head>
@@ -60,18 +62,19 @@
         <div class="footer-brand">
           <strong>Wordloom</strong>
           <p>Save the words you don’t know and practice them until they stick.</p>
-          <p class="footer-status"><span class="status-dot" aria-hidden="true"></span><span id="storage-note">Saved in this browser. No account needed.</span></p>
         </div>
         <div class="footer-column">
-          <h2>Your words</h2>
-          <button type="button" class="text-button" id="export">Export my words</button>
-          <button type="button" class="text-button" id="import-backup">Import a backup</button>
-          <input type="file" id="import" accept="application/json,.json" hidden />
+          <h2>Explore</h2>
+          <a href="#today">Today</a>
+          <a href="#collection">Your words</a>
+          <a href="#practice">Practice</a>
+          <a href="#progress">Progress</a>
         </div>
         <div class="footer-column">
           <h2>About</h2>
           <a href="https://dictionaryapi.dev/" target="_blank" rel="noreferrer">Dictionary source</a>
           <a href="https://github.com/lorris02/Wordloom" target="_blank" rel="noreferrer">Source code</a>
+          <button type="button" class="text-button" id="install-app" hidden>Install the app</button>
         </div>
       </div>
       <div class="footer-bottom">
@@ -91,9 +94,6 @@
         </button>
         <button type="button" class="export-option" data-export="txt">
           <strong>Word list</strong><span>.txt file you can read, print or share</span>
-        </button>
-        <button type="button" class="export-option" data-export="json">
-          <strong>Backup</strong><span>.json file you can import back into Wordloom later</span>
         </button>
       </div>
     </dialog>
@@ -125,6 +125,16 @@
           <label for="custom-example">Example sentence (optional)</label>
           <input id="custom-example" maxlength="1000" placeholder="Use the word in a sentence" />
         </details>
+        <details>
+          <summary>Where did you find it?</summary>
+          <label for="new-context">The sentence you saw it in</label>
+          <textarea id="new-context" rows="2" maxlength="500" placeholder="Paste the sentence it came from"></textarea>
+          <label for="new-found">Where it was</label>
+          <input id="new-found" maxlength="120" placeholder="A book, article, show or link" />
+        </details>
+        <label for="new-tags">Lists <span class="optional">(optional)</span></label>
+        <input id="new-tags" maxlength="120" placeholder="work, exam prep" list="tag-options" autocomplete="off" />
+        <datalist id="tag-options"></datalist>
         <div id="add-status" role="status" aria-live="polite"></div>
         <button class="button primary wide" id="save-words" type="submit">Add to my words</button>
       </form>
