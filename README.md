@@ -15,7 +15,7 @@ Wordloom lets you save the words you don't know, practice them until they stick,
 - **Learn from what you read:** paste some text and pick out the words you don't know
 - **Find related words:** explore a topic and discover new words around it
 - **See your progress:** what's due for review, your activity, and the words you keep getting wrong
-- **Use it your way:** as a guest in your browser, or with an account that syncs across devices
+- **Try it first:** guests can add up to 5 words and use every feature, then sign up to keep going
 - **Back up your words:** export and import your collection as a JSON file
 - **Get AI feedback:** write a sentence with a new word and see if you used it right
 
@@ -84,9 +84,9 @@ Keep `.env` files, database credentials, and API keys out of Git. A committed `.
 
 ## Accounts and Saving
 
-**Guest mode** stores your collection in this browser. Clearing browser storage or switching devices can leave that collection unavailable, so export backups regularly.
+**Guest mode** lets you try Wordloom with up to 5 words, kept in this browser until you sign in.
 
-**Account mode**, when configured, stores collections and review history in MySQL. Guest and account storage stay separate; you can import guest words after signing in.
+**Account mode**, when configured, stores collections and review history in MySQL only. When a guest signs up or signs in, their trial words and practice history move into the account automatically.
 
 Offline account changes retry while the page is open. If concurrent updates conflict, Wordloom asks which version to keep rather than silently merging them.
 
@@ -140,7 +140,7 @@ For hosting limitations, see [Render's free-instance documentation](https://rend
 
 ## Data and Sources
 
-Word definitions come from the Free Dictionary API. Topic suggestions use Datamuse. Word lookups send the requested words to the relevant service. Starter definitions and examples are original learning copy.
+Word definitions come from the Free Dictionary API. Topic suggestions use Datamuse. Word lookups send the requested words to the relevant service.
 
 Browser speech synthesis may use device or browser voice services. AI feedback is optional and requires separate server configuration and user consent.
 
@@ -156,7 +156,7 @@ Set `RESEND_API_KEY` and `EMAIL_FROM`. The forgot password link appears once bot
 
 **Guest words are missing on another device**
 
-Guest collections are browser-specific. Export and import a JSON backup, or use account syncing when enabled.
+Guest words stay in the browser they were added in. Sign in on that browser first so they move into your account.
 
 **Changes have not synced**
 

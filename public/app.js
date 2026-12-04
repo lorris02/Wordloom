@@ -10,7 +10,6 @@ import {
   blankExample,
   DAY,
 } from './learning.js';
-import { starterWords } from './starter.js';
 import { setupAccounts } from './account.js';
 const $ = s => document.querySelector(s);
 const escape = value =>
@@ -19,11 +18,18 @@ const escape = value =>
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
 const KEY = 'wordloom-v1';
+// Guests can try everything with a few words, then sign in to keep going.
+const GUEST_LIMIT = 5;
+const guestFull = () => !account?.user && data.words.length >= GUEST_LIMIT;
+function askToSignIn() {
+  $('#add-dialog').close();
+  account.openSignIn('create', `You’ve added ${GUEST_LIMIT} words as a guest. Create a free account to keep adding. Your words come with you.`);
+}
 let storageProblem = false;
 let data;
 try {
   const saved = localStorage.getItem(KEY);
-  data = saved ? JSON.parse(saved) : { words: structuredClone(starterWords), history: [] };
+  data = saved ? JSON.parse(saved) : { words: [], history: [] };
   if (!Array.isArray(data.words) || !Array.isArray(data.history)) throw Error();
   data.words = data.words.filter(validWord).map(safeWord);
   data.history = data.history
@@ -31,7 +37,7 @@ try {
     .slice(-20000);
 } catch {
   storageProblem = true;
-  data = { words: structuredClone(starterWords), history: [] };
+  data = { words: [], history: [] };
 }
 const VIEWS = ['today', 'collection', 'practice', 'progress', 'profile'];
 // Opening #profile directly waits for the account check before showing the page.
@@ -670,6 +676,7 @@ async function checkSentence(e) {
   }
 }
 function openAdd() {
+  if (guestFull()) return askToSignIn();
   $('#add-status').textContent = '';
   $('#add-dialog').showModal();
   $('#new-words').focus();
@@ -718,6 +725,12 @@ $('#add-form').onsubmit = async e => {
       alreadyHave.length === 1
         ? `“${alreadyHave[0]}” is already in your words.`
         : 'These words are already in your collection.';
+    return;
+  }
+  if (!account?.user && data.words.length + words.length > GUEST_LIMIT) {
+    const left = GUEST_LIMIT - data.words.length;
+    if (left <= 0) return askToSignIn();
+    $('#add-status').textContent = `As a guest you can add ${left} more ${left === 1 ? 'word' : 'words'}. Sign in to add more.`;
     return;
   }
   $('#save-words').disabled = true;
@@ -853,6 +866,10 @@ document.querySelectorAll('[data-export]').forEach(
 $('#import').onchange = async e => {
   const file = e.target.files[0];
   if (!file) return;
+  if (!account?.user) {
+    e.target.value = '';
+    return account.openSignIn('login', 'Sign in to import a backup.');
+  }
   try {
     if (file.size > 5000000) throw Error('Choose a backup smaller than 5 MB.');
     const imported = JSON.parse(await file.text());
@@ -929,10 +946,10 @@ account = setupAccounts({
       data =
         saved && Array.isArray(saved.words) && Array.isArray(saved.history)
           ? saved
-          : { words: structuredClone(starterWords), history: [] };
+          : { words: [], history: [] };
       data.words = data.words.filter(validWord).map(safeWord);
     } catch {
-      data = { words: structuredClone(starterWords), history: [] };
+      data = { words: [], history: [] };
     }
     session = null;
     render();

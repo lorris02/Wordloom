@@ -4,7 +4,20 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { accountAPI, ApiError, json } from '../server/accounts.mjs';
-import { starterWords } from '../public/starter.js';
+const sampleWord = {
+  id: 'lucid',
+  word: 'lucid',
+  definition: 'Clear and easy to understand.',
+  example: '',
+  part: 'adjective',
+  phonetic: '',
+  source: 'personal',
+  due: 0,
+  added: 0,
+  interval: 0,
+  reviews: 0,
+  lapses: 0,
+};
 
 const origin = 'https://wordloom.example';
 const migrations = ['0001_accounts.sql', '0002_password_accounts.sql', '0003_contact_password_reset.sql', '0004_email_confirmation.sql'];
@@ -236,7 +249,7 @@ test('signed-in user can change their email', async t => {
 test('collections are account-isolated, validated and protected from stale overwrites', async t => {
   const f = fixture(t);
   await signup(f, 'first');
-  const data = { words: [structuredClone(starterWords[0])], history: [] };
+  const data = { words: [structuredClone(sampleWord)], history: [] };
   assert.equal((await f.call('collection', { data, revision: 0 }, 'PUT')).value.revision, 1);
   assert.equal(
     (await f.call('collection', { data: { words: [], history: [] }, revision: 0 }, 'PUT')).response.status,
@@ -409,7 +422,7 @@ test('changing the password needs the current one and signs out other devices', 
 test('deleting an account needs the password and removes everything', async t => {
   const f = fixture(t);
   await signup(f);
-  const data = { words: [structuredClone(starterWords[0])], history: [] };
+  const data = { words: [structuredClone(sampleWord)], history: [] };
   await f.call('collection', { data, revision: 0 }, 'PUT');
   assert.equal((await f.call('account/delete', { password: wrongPassword })).response.status, 401);
   assert.equal(f.sqlite.prepare('SELECT count(*) AS n FROM users').get().n, 1);
@@ -425,7 +438,7 @@ test('deleting an account needs the password and removes everything', async t =>
 test('collection settings are kept, cleaned and default when missing', async t => {
   const f = fixture(t);
   await signup(f);
-  const words = [structuredClone(starterWords[0])];
+  const words = [structuredClone(sampleWord)];
   await f.call('collection', { data: { words, history: [], settings: { dailyGoal: 10, autoPlay: true, extra: 1 } }, revision: 0 }, 'PUT');
   assert.deepEqual((await f.call('collection')).value.data.settings, { dailyGoal: 10, autoPlay: true });
   await f.call('collection', { data: { words, history: [], settings: { dailyGoal: 999 } }, revision: 1 }, 'PUT');

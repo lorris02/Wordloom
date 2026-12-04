@@ -1,4 +1,3 @@
-import { starterWords } from './starter.js';
 import { validWord, safeWord, normalizeWord } from './learning.js';
 
 const $ = s => document.querySelector(s);
@@ -7,7 +6,15 @@ const escape = value =>
     /[&<>"']/g,
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
-const cacheKey = id => 'wordloom-account-v1:' + id;
+const GUEST_KEY = 'wordloom-v1';
+// Older versions kept a copy of account words in the browser. Accounts now live only in the database.
+function forgetDeviceCopies() {
+  try {
+    Object.keys(localStorage)
+      .filter(key => key.startsWith('wordloom-account-v1:'))
+      .forEach(key => localStorage.removeItem(key));
+  } catch {}
+}
 export async function api(path, body, method = body === undefined ? 'GET' : 'POST') {
   const response = await fetch('/api/' + path, {
     method,
@@ -33,9 +40,8 @@ export async function api(path, body, method = body === undefined ? 'GET' : 'POS
 
 // Revision checks prevent a stale tab/device from silently overwriting newer work.
 export class CloudCollection {
-  constructor({ request = api, storage = localStorage, onStatus = () => {}, onConflict = () => {} } = {}) {
+  constructor({ request = api, onStatus = () => {}, onConflict = () => {} } = {}) {
     this.request = request;
-    this.storage = storage;
     this.onStatus = onStatus;
     this.onConflict = onConflict;
     this.user = null;
@@ -44,44 +50,14 @@ export class CloudCollection {
     this.timer = null;
     this.conflict = null;
   }
-  cache() {
-    try {
-      this.storage.setItem(
-        cacheKey(this.user.id),
-        JSON.stringify({ data: this.data, revision: this.revision, dirty: this.dirty }),
-      );
-    } catch {
-      this.onStatus('Cloud saving active; device backup unavailable.');
-    }
-  }
   async load(user) {
     this.stop();
     this.user = user;
     const remote = await this.request('collection');
-    let cached;
-    try {
-      cached = JSON.parse(this.storage.getItem(cacheKey(user.id)));
-    } catch {}
     this.revision = remote.revision;
+    this.data = remote.data;
     this.dirty = false;
-    if (
-      cached?.dirty &&
-      Number.isSafeInteger(cached.revision) &&
-      Array.isArray(cached.data?.words) &&
-      cached.data.words.every(validWord) &&
-      Array.isArray(cached.data?.history) &&
-      cached.data.history.every(h => h && Number.isFinite(h.at) && typeof h.word === 'string')
-    ) {
-      this.data = cached.data;
-      this.dirty = true;
-      if (cached.revision !== remote.revision) {
-        this.conflict = remote;
-        this.onStatus('Choose a version to finish saving.');
-        this.onConflict();
-      }
-    } else this.data = remote.data;
-    this.cache();
-    if (!this.conflict) this.onStatus(this.dirty ? 'Changes waiting to save.' : 'Saved to your account.');
+    this.onStatus('Saved to your account.');
     return structuredClone(this.data);
   }
   save(data) {
@@ -89,7 +65,6 @@ export class CloudCollection {
     this.data = structuredClone(data);
     this.dirty = true;
     this.generation++;
-    this.cache();
     if (this.conflict) {
       this.onStatus('Choose a version to finish saving.');
       return;
@@ -116,8 +91,7 @@ export class CloudCollection {
         if (this.user !== user) return;
         this.revision = result.revision;
         if (generation === this.generation) this.dirty = false;
-        this.cache();
-        this.onStatus(this.dirty ? 'Saving your latest changes…' : 'Saved to your account.');
+            this.onStatus(this.dirty ? 'Saving your latest changes…' : 'Saved to your account.');
       } catch (error) {
         if (this.user !== user) return;
         if (error.status === 409) {
@@ -156,13 +130,11 @@ export class CloudCollection {
     this.revision = remote.revision;
     this.conflict = null;
     if (useLocal) {
-      this.cache();
-      await this.flush();
+        await this.flush();
     } else {
       this.data = remote.data;
       this.dirty = false;
-      this.cache();
-      this.onStatus('Saved to your account.');
+        this.onStatus('Saved to your account.');
     }
     return structuredClone(this.data);
   }
@@ -197,7 +169,7 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
     $('#sync-status').hidden = !user;
     $('#storage-note').textContent = user
       ? $('#sync-status').textContent
-      : 'Saved in this browser. No account needed.';
+      : 'Guest mode: try it with up to 5 words. Sign in to save more.';
   }
   function open(next = 'login') {
     mode = next;
@@ -219,18 +191,6 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
       content = `<h2>${creating ? 'Create your account.' : 'Welcome back.'}</h2><p>${creating ? 'Keep your words on every device.' : 'Sign in to pick up where you left off.'}</p><form id="account-form">${creating ? '<label for="account-name">Name</label><input id="account-name" autocomplete="name" maxlength="50" required>' : ''}<label for="account-email">Email</label><input id="account-email" ${creating ? 'type="email" autocomplete="email"' : 'autocomplete="username"'} maxlength="254" required><label for="account-password">Password</label><input id="account-password" type="password" autocomplete="${creating ? 'new-password' : 'current-password'}" ${creating ? 'minlength="8"' : ''} maxlength="128" required>${creating ? '<p class="hint">At least 8 characters.</p>' : ''}<button class="button primary wide" type="submit">${creating ? 'Create account' : 'Sign in'}</button></form>${!creating && resetAvailable ? '<button class="text-button" id="forgot-password">Forgot password?</button>' : ''}<p class="account-switch">${creating ? 'Already have an account?' : 'New here?'} <button type="button" class="text-button" data-account-mode="${creating ? 'login' : 'create'}">${creating ? 'Sign in' : 'Create an account'}</button></p>`;
     }
     dialog.innerHTML = `<div class="dialog-heading"><span class="account-wordmark">wordloom</span><button class="icon-button" id="close-account" aria-label="Close account">×</button></div>${content}<p id="account-error" role="alert"></p>`;
-    if (user) {
-      const actions = dialog.querySelector('.account-actions');
-      const guestButton = document.createElement('button');
-      guestButton.className = 'button secondary';
-      guestButton.textContent = 'Import guest words';
-      guestButton.onclick = () =>
-        run(async () => {
-          await importGuestWords();
-          draw();
-        });
-      actions.append(guestButton);
-    }
     $('#close-account').onclick = () => dialog.close();
     dialog.querySelectorAll('[data-account-mode]').forEach(
       button =>
@@ -295,26 +255,24 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
         });
     if (busy) dialog.querySelectorAll('button,input').forEach(el => (el.disabled = true));
   }
-  async function importGuestWords() {
+  // Words a guest added before signing in move into the account once, then the guest copy is removed.
+  function moveGuestWords(current) {
     let guest;
     try {
-      guest = JSON.parse(localStorage.getItem('wordloom-v1'));
+      guest = JSON.parse(localStorage.getItem(GUEST_KEY));
     } catch {}
-    if (!Array.isArray(guest?.words)) throw Error('There are no saved guest words on this device.');
-    const current = structuredClone(getData()),
-      known = new Set(current.words.map(w => normalizeWord(w.word)));
+    if (!Array.isArray(guest?.words) || !guest.words.length) return 0;
+    const known = new Set(current.words.map(w => normalizeWord(w.word)));
     let count = 0;
     for (const raw of guest.words.filter(validWord)) {
       const w = safeWord(raw);
-      if (!known.has(normalizeWord(w.word))) {
+      if (!known.has(normalizeWord(w.word)) && current.words.length < 5000) {
         w.id = crypto.randomUUID();
         current.words.push(w);
         known.add(normalizeWord(w.word));
         count++;
       }
     }
-    if (current.words.length > 5000)
-      throw Error('Keep your account collection under 5,000 words. Export a guest backup instead.');
     const reviews = new Set(current.history.map(h => JSON.stringify([h.at, h.word, h.rating, h.mode])));
     for (const h of Array.isArray(guest.history) ? guest.history : []) {
       if (
@@ -333,29 +291,17 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
       }
     }
     current.history = current.history.sort((a, b) => a.at - b.at).slice(-20000);
-    cloud.save(current);
-    loadData(current);
-    await cloud.flush();
-    toast(`Imported ${count} guest words. Your existing account words were kept.`);
+    return count || -1;
   }
   async function signOut() {
     await cloud.flush();
-    const pending = cloud.dirty;
+    if (cloud.dirty) throw Error('Your latest changes haven’t saved yet. Check your connection and try again.');
     await api('account/logout', {});
-    if (!pending) {
-      try {
-        localStorage.removeItem(cacheKey(user.id));
-      } catch {}
-    }
     cloud.stop();
     user = null;
     loadGuest();
     refresh();
-    toast(
-      pending
-        ? 'Signed out. Pending changes remain on this device until you sign into this account again.'
-        : 'Signed out. You’re back in guest mode.',
-    );
+    toast('Signed out. You’re back in guest mode.');
   }
   async function run(action) {
     if (busy) return;
@@ -372,18 +318,26 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
       dialog.querySelectorAll('button,input').forEach(el => (el.disabled = false));
     }
   }
+  // Returns how many guest words were moved into the account, so the welcome message can mention them.
   async function enter(result) {
-    // The account is authenticated before any cached account collection is loaded.
-    let snapshot = await cloud.load(result.user);
+    const snapshot = await cloud.load(result.user);
     user = result.user;
-    if (cloud.revision === 0 && !cloud.dirty && !snapshot.words.length) {
-      snapshot = { words: structuredClone(starterWords), history: [] };
-      cloud.save(snapshot);
-    }
+    forgetDeviceCopies();
+    const moved = moveGuestWords(snapshot);
     loadData(snapshot);
     refresh();
-    if (cloud.dirty && !cloud.conflict) void cloud.flush();
+    if (!moved) return 0;
+    cloud.save(snapshot);
+    await cloud.flush();
+    // If saving failed the guest copy stays, and the move is tried again on the next sign-in.
+    if (!cloud.dirty)
+      try {
+        localStorage.removeItem(GUEST_KEY);
+      } catch {}
+    return Math.max(moved, 0);
   }
+  const welcome = (moved, base) =>
+    moved ? `${base} Added your ${moved} guest ${moved === 1 ? 'word' : 'words'} to your account.` : base;
   async function authenticate(event) {
     event.preventDefault();
     const name = $('#account-name')?.value,
@@ -431,10 +385,10 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
           $('#account-error').textContent = 'The email did not send. Try “Send the link again” in a minute.';
         return;
       }
-      await enter(result);
+      const moved = await enter(result);
       draw();
       if (!cloud.conflict) dialog.close();
-      toast('You’re signed in. Your account collection is ready.');
+      toast(welcome(moved, 'You’re signed in.'));
     });
   }
   // Profile page: signed-in people get a full page instead of the small dialog.
@@ -457,7 +411,7 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
         ? `<div class="notice"><p>Another device saved a different version. Export a backup before replacing either version.</p><button class="button secondary compact" id="profile-use-cloud">Use cloud version</button> <button class="button secondary compact" id="profile-use-local">Keep this device’s version</button></div>`
         : '') +
       `<button class="button secondary compact" id="profile-sync">Save now</button></section>` +
-      `<section class="profile-section"><h2>Your words</h2><div class="profile-actions"><button class="button secondary compact" id="profile-export">Export my words</button><button class="button secondary compact" id="profile-import">Import a backup</button><button class="button secondary compact" id="profile-guest">Import guest words</button></div><p class="hint">Guest words are ones you saved on this device before signing in.</p></section>`,
+      `<section class="profile-section"><h2>Your words</h2><div class="profile-actions"><button class="button secondary compact" id="profile-export">Export my words</button><button class="button secondary compact" id="profile-import">Import a backup</button></div></section>`,
     security: () =>
       `<section class="profile-section"><h2>Change password</h2><form id="profile-password-form" class="profile-form"><label for="profile-current">Current password</label><input id="profile-current" type="password" autocomplete="current-password" maxlength="128" required><label for="profile-new">New password</label><input id="profile-new" type="password" autocomplete="new-password" minlength="8" maxlength="128" required><label for="profile-repeat">Repeat new password</label><input id="profile-repeat" type="password" autocomplete="new-password" minlength="8" maxlength="128" required><p class="hint">At least 8 characters. Your other devices will be signed out.</p><button class="button primary compact">Update password</button></form></section>` +
       `<section class="profile-section"><h2>Sign out</h2><p class="profile-muted">Your words stay saved to your account.</p><button class="button secondary compact" id="profile-logout">Sign out</button></section>` +
@@ -517,7 +471,6 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
     on('#profile-use-local', 'onclick', () => runOnPage(async () => loadData(await cloud.resolve(true))));
     on('#profile-export', 'onclick', () => $('#export').click());
     on('#profile-import', 'onclick', () => $('#import-backup').click());
-    on('#profile-guest', 'onclick', () => runOnPage(importGuestWords));
     submit('#profile-password-form', async status => {
       if ($('#profile-new').value !== $('#profile-repeat').value)
         throw Error('The new passwords don’t match.');
@@ -537,9 +490,6 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
     );
     submit('#profile-delete-form', async () => {
       await api('account/delete', { password: $('#profile-delete-password').value });
-      try {
-        localStorage.removeItem(cacheKey(user.id));
-      } catch {}
       cloud.stop();
       user = null;
       loadGuest();
@@ -566,6 +516,13 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
       return user;
     },
     save: data => cloud.save(data),
+    openSignIn: (next, note) => {
+      open(next);
+      if (note) {
+        $('#account-error').className = 'ok';
+        $('#account-error').textContent = note;
+      }
+    },
     profileTab: (tab, stats) => profileTabs[tab](stats),
     bindProfile,
     async initialize() {
@@ -578,8 +535,8 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
         // Opened from the confirmation email: confirm, sign in, and drop the token from the address.
         history.replaceState({}, '', location.pathname + location.hash);
         try {
-          await enter(await api('account/confirm/complete', { token: confirmToken }));
-          toast('Email confirmed. You’re signed in and your words will sync.');
+          const moved = await enter(await api('account/confirm/complete', { token: confirmToken }));
+          toast(welcome(moved, 'Email confirmed. You’re signed in.'));
         } catch (error) {
           mode = 'login';
           draw();
@@ -590,7 +547,10 @@ export function setupAccounts({ getData, loadData, loadGuest, toast, openProfile
       } else if (!resetToken)
         try {
           const result = await api('account/me');
-          if (result.user) await enter(result);
+          if (result.user) {
+            const moved = await enter(result);
+            if (moved) toast(welcome(moved, 'Welcome back.'));
+          }
         } catch {}
       refresh();
       if (resetToken) {
