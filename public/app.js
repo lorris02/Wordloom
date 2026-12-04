@@ -973,6 +973,7 @@ $('#add-form').onsubmit = async e => {
   }
 };
 // Extra word details come from Datamuse and the Free Dictionary API, and are kept for this visit only.
+// The history link goes to Wiktionary's Etymology section, which nearly every word has.
 const detailsCache = new Map();
 async function loadDetails(word) {
   if (detailsCache.has(word)) return detailsCache.get(word);
@@ -1026,7 +1027,7 @@ function showDetails(id) {
           : group('Similar words', details.similar, 'No close matches found.') +
             group('Opposites', details.opposite, 'No opposites found.') +
             group('Often used with', details.pairs, 'No common pairings found.') +
-            `<section class="details-group"><h3>Where it comes from</h3>${details.origin ? `<p>${escape(details.origin)}</p>` : ''}<a href="https://www.etymonline.com/word/${encodeURIComponent(w.word)}" target="_blank" rel="noreferrer">${details.origin ? 'Read more' : 'Look up its history'} on Etymonline</a></section><p class="hint">Tap a word to add it to your collection.</p>`
+            `<section class="details-group"><h3>Where it comes from</h3>${details.origin ? `<p>${escape(details.origin)}</p>` : ''}<a href="https://en.wiktionary.org/wiki/${encodeURIComponent(w.word)}#Etymology" target="_blank" rel="noreferrer">${details.origin ? 'Read more' : 'Read its history'} on Wiktionary</a></section><p class="hint">Tap a word to add it to your collection.</p>`
     }`;
   d.innerHTML = draw(null);
   document.body.append(d);
