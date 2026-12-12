@@ -927,9 +927,13 @@ $('#add-form').onsubmit = async e => {
         });
         if (!r.ok) throw Error();
         const list = await r.json();
-        const first = list[0];
-        const meaning = first.meanings?.find(m => m.definitions?.length);
-        const def = meaning?.definitions[0];
+        // A meaning with only one definition is often a rare sense, so prefer one with several.
+        const meanings = list
+          .flatMap(e => (e.meanings || []).map(m => ({ ...m, entry: e })))
+          .filter(m => m.definitions?.length);
+        const meaning = meanings.find(m => m.definitions.length > 1) || meanings[0];
+        const def = meaning?.definitions.find(d => d.example && d.definition) || meaning?.definitions[0];
+        const first = meaning?.entry || list[0];
         if (!def?.definition) throw Error();
         entry = {
           word,
